@@ -1,11 +1,11 @@
-from collections_abc import Sequence
+from collections.abc import Sequence
 
 from fastapi import APIRouter, HTTPException, status
 
-from video_backend.catalog import service
-from video_backend.catalog.models import CatalogItem
-from video_backend.catalog.schemas import CatalogItemIn, CatalogItemOut, CatalogKind, CatalogOut
-from video_backend.db.session import SessionDep
+from vimeo_backend.catalog import service
+from vimeo_backend.catalog.models import CatalogItem
+from vimeo_backend.catalog.schemas import CatalogItemIn, CatalogItemOut, CatalogKind, CatalogOut
+from vimeo_backend.db.session import SessionDep
 
 public_router = APIRouter(prefix="/catalog", tags=["Catalog"])
 admin_router = APIRouter(prefix="/admin/catalog", tags=["Admin Catalog"])

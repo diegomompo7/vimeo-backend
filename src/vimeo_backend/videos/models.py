@@ -10,14 +10,13 @@ from sqlalchemy import (
     func,
     true,
 )
-
 from sqlalchemy.orm import Mapped, mapped_column
 
 from vimeo_backend.db.base import Base
 
 
 class Video(Base):
-    _table_name__ = "videos"
+    _tablename__ = "videos"
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     title: Mapped[str] = mapped_column(Text)

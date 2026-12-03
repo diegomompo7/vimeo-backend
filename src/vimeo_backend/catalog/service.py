@@ -4,9 +4,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from video_backend.catalog.models import Artist, Branding, CatalogItem, ClassType, Style
-from video_backend.catalog.schemas import CatalogKind
-from video_backend.videos.models import Video
+from vimeo_backend.catalog.models import Artist, Branding, CatalogItem, ClassType, Style
+from vimeo_backend.catalog.schemas import CatalogKind
+from vieo_backend.videos.models import Video
 
 MODELS: dict[CatalogKind, type[CatalogItem]] = {
     CatalogKind.ARTIST: Artist,
