@@ -17,9 +17,7 @@ def create_engine(settings: Settings) -> AsyncEngine:
 
 
 async def get_session(request: Request) -> AsyncGenerator[AsyncSession]:
-    session_factory: async_sessionmaker[AsyncSession] = (
-        request.app.state.session_factory
-    )
+    session_factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
     async with session_factory() as session:
         yield session
 

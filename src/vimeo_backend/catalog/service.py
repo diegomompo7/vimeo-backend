@@ -6,7 +6,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 
 from vimeo_backend.catalog.models import Artist, Branding, CatalogItem, ClassType, Style
 from vimeo_backend.catalog.schemas import CatalogKind
-from vieo_backend.videos.models import Video
+from vimeo_backend.videos.models import Video
 
 MODELS: dict[CatalogKind, type[CatalogItem]] = {
     CatalogKind.ARTIST: Artist,
@@ -22,21 +22,24 @@ VIDEO_COLUMNS: dict[CatalogKind, InstrumentedAttribute[int]] = {
     CatalogKind.BRANDING: Video.branding_id,
 }
 
+
 class CatalogItemNotFoundError(Exception):
     pass
+
 
 class CatalogNameTakenError(Exception):
     pass
 
+
 class CatalogItemInUseError(Exception):
     pass
 
-async def list_catalog_items(
-    session: AsyncSession, kind: CatalogKind
-) -> Sequence[CatalogItem]:
+
+async def list_catalog_items(session: AsyncSession, kind: CatalogKind) -> Sequence[CatalogItem]:
     model = MODELS[kind]
     result = await session.scalars(select(model).order_by(model.name))
     return result.all()
+
 
 async def create_item(session: AsyncSession, kind: CatalogKind, name: str) -> CatalogItem:
     model = MODELS[kind]
@@ -46,6 +49,7 @@ async def create_item(session: AsyncSession, kind: CatalogKind, name: str) -> Ca
     await session.commit()
     return item
 
+
 async def update_item(session: AsyncSession, kind: CatalogKind, item_id: int, name: str) -> CatalogItem:
     item = await _get_item(session, kind, item_id)
     await _ensure_name_available(session, MODELS[kind], name, exclude_id=item_id)
@@ -53,14 +57,17 @@ async def update_item(session: AsyncSession, kind: CatalogKind, item_id: int, na
     await session.commit()
     return item
 
+
 async def delete_item(session: AsyncSession, kind: CatalogKind, item_id: int) -> None:
     item = await _get_item(session, kind, item_id)
     videos_using_item = await session.scalar(
-        select(func.count().select_from(Video)).where(VIDEO_COLUMNS[kind] == item_id))
+        select(func.count()).select_from(Video).where(VIDEO_COLUMNS[kind] == item_id)
+    )
     if videos_using_item:
         raise CatalogItemInUseError
     await session.delete(item)
     await session.commit()
+
 
 async def _get_item(session: AsyncSession, kind: CatalogKind, item_id: int) -> CatalogItem:
     item = await session.get(MODELS[kind], item_id)
@@ -68,11 +75,12 @@ async def _get_item(session: AsyncSession, kind: CatalogKind, item_id: int) -> C
         raise CatalogItemNotFoundError
     return item
 
+
 async def _ensure_name_available(
-        session: AsyncSession, 
-        model: type[CatalogItem], 
-        name: str, 
-        exclude_id: int | None = None,
+    session: AsyncSession,
+    model: type[CatalogItem],
+    name: str,
+    exclude_id: int | None = None,
 ) -> None:
     query = select(model.id).where(func.lower(model.name) == name.lower())
     if exclude_id is not None:
