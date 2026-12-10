@@ -9,13 +9,18 @@ from vimeo_backend.catalog.router import admin_router as catalog_admin_router
 from vimeo_backend.catalog.router import public_router as catalog_public_router
 from vimeo_backend.core.config import get_settings
 from vimeo_backend.db.session import SessionDep, create_engine
+from vimeo_backend.videos.providers.factory import open_video_provider
+from vimeo_backend.videos.router import admin_router as videos_admin_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    engine = create_engine(get_settings())
+    settings = get_settings
+    engine = create_engine(settings)
     app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    yield
+    async with open_video_provider(settings) as video_provider:
+        app.state.video_provider = video_provider
+        yield
     await engine.dispose()
 
 
@@ -23,6 +28,7 @@ app = FastAPI(title="Vimeo Backend", lifespan=lifespan)
 
 app.include_router(catalog_public_router)
 app.include_router(catalog_admin_router)
+app.include_router(videos_admin_router)
 
 
 @app.get("/health")

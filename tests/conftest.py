@@ -12,3 +12,8 @@ def client() -> Iterator[TestClient]:
     app.dependency_overrides[get_session] = lambda: None
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"

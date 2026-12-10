@@ -561,6 +561,7 @@ Ejemplo real (`catalog/schemas.py`):
 ```python
 CatalogName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 
+
 class CatalogItemIn(BaseModel):
     name: CatalogName
 ```
