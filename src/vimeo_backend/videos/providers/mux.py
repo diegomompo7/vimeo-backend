@@ -11,7 +11,7 @@ from vimeo_backend.videos.providers.base import (
 
 MUX_API_URL = "https://api.mux.com"
 MUX_TITLE_MAX_LENGTH = 512
-UPDLOAD_FAILED_STATUSES = ["errored", "cancelled", "timed_out"]
+UPLOAD_FAILED_STATUSES = ["errored", "cancelled", "timed_out"]
 
 
 def create_mux_client(token_id: str, token_secret: str) -> httpx.AsyncClient:
@@ -40,7 +40,7 @@ class MuxProvider:
             if upload_id is None:
                 raise VideoProviderError("Mux needs an upload id or an asset id")
             upload = await self._request("GET", f"/video/v1/uploads/{upload_id}")
-            if upload["status"] in UPDLOAD_FAILED_STATUSES:
+            if upload["status"] in UPLOAD_FAILED_STATUSES:
                 return ProviderVideoState(status=VideoStatus.ERROR)
             if upload["status"] != "asset_created":
                 return ProviderVideoState(status=VideoStatus.UPLOADING)

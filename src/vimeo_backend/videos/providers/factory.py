@@ -16,7 +16,9 @@ async def open_video_provider(settings: Settings) -> AsyncGenerator[VideoProvide
     async with create_mux_client(settings.mux_token_id, settings.mux_token_secret) as client:
         yield MuxProvider(client, cors_origin=settings.video_upload_cors_origin, test_mode=settings.mux_test_mode)
 
+
 def get_video_provider(request: Request) -> VideoProvider:
     return request.app.state.video_provider
+
 
 VideoProviderDep = Annotated[VideoProvider, Depends(get_video_provider)]

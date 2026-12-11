@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 VideoTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 
+
 class VideoCreateIn(BaseModel):
     title: VideoTitle
     description: str | None = None
@@ -14,6 +15,7 @@ class VideoCreateIn(BaseModel):
     branding_id: int
     size_bytes: int = Field(gt=0)
     is_published: bool = True
+
 
 class VideoOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -34,6 +36,7 @@ class VideoOut(BaseModel):
     size_bytes: int
     created_at: datetime
     updated_at: datetime
+
 
 class VideoUploadOut(BaseModel):
     video: VideoOut

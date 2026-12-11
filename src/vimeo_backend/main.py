@@ -15,7 +15,7 @@ from vimeo_backend.videos.router import admin_router as videos_admin_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    settings = get_settings
+    settings = get_settings()
     engine = create_engine(settings)
     app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
     async with open_video_provider(settings) as video_provider:
