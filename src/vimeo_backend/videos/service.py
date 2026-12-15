@@ -1,10 +1,14 @@
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
+
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vimeo_backend.catalog.schemas import CatalogKind
 from vimeo_backend.catalog.service import MODELS
 from vimeo_backend.videos.models import Video
-from vimeo_backend.videos.providers.base import VideoProvider, VideoStatus
-from vimeo_backend.videos.schemas import VideoCreateIn
+from vimeo_backend.videos.providers.base import VideoProvider, VideoProviderError, VideoStatus
+from vimeo_backend.videos.schemas import VideoCreateIn, VideoFilters, VideoUpdateIn
 
 CATALOG_FIELDS: dict[CatalogKind, str] = {
     CatalogKind.ARTIST: "artist_id",
@@ -30,7 +34,7 @@ class ProviderMismatchError(Exception):
 
 
 async def create_video(session: AsyncSession, provider: VideoProvider, data: VideoCreateIn) -> tuple[Video, str]:
-    await _ensure_catalog_items_exist(session, data)
+    await _ensure_catalog_items_exist(session, data.model_dump())
     prepared = await provider.create_upload(data.title, data.size_bytes)
     video = Video(
         **data.model_dump(),
@@ -47,22 +51,11 @@ async def create_video(session: AsyncSession, provider: VideoProvider, data: Vid
 
 async def refresh_status(session: AsyncSession, provider: VideoProvider, video_id: int) -> Video:
     video = await get_video(session, video_id)
-    if video.provider != provider.name:
-        raise ProviderMismatchError
+    _ensure_same_provider(video, provider)
     if video.status in FINAL_STATUSES:
         return video
 
-    state = await provider.get_state(video.provider_upload_id, video.provider_video_id)
-    video.status = state.status
-
-    if state.video_id is not None:
-        video.provider_video_id = state.video_id
-    if state.playback_id is not None:
-        video.playback_id = state.playback_id
-    if state.duration_seconds is not None:
-        video.duration_seconds = state.duration_seconds
-    if state.thumbnail_url is not None:
-        video.thumbnail_url = state.thumbnail_url
+    await _sync_with_provider(video, provider)
     await session.commit()
     await session.refresh(video)
     return video
@@ -75,7 +68,90 @@ async def get_video(session: AsyncSession, video_id: int) -> Video:
     return video
 
 
-async def _ensure_catalog_items_exist(session: AsyncSession, data: VideoCreateIn) -> None:
+async def list_admin_videos(session: AsyncSession, provider: VideoProvider) -> Sequence[Video]:
+    result = await session.scalars(select(Video).order_by(Video.created_at.desc()))
+    videos = result.all()
+
+    synced: list[Video] = []
+    for video in videos:
+        if video.provider == provider.name and video.status not in FINAL_STATUSES:
+            with suppress(VideoProviderError):
+                await _sync_with_provider(video, provider)
+                synced.append(video)
+
+    if synced:
+        await session.commit()
+        for video in synced:
+            await session.refresh(video)
+    return videos
+
+
+async def update_video(session: AsyncSession, provider: VideoProvider, video_id: int, data: VideoUpdateIn) -> Video:
+    video = await get_video(session, video_id)
+    changes = data.model_dump(exclude_unset=True)
+    await _ensure_catalog_items_exist(session, changes)
+
+    new_title = changes.get("title")
+    if new_title is not None and new_title != video.title and video.provider_video_id is not None:
+        _ensure_same_provider(video, provider)
+        await provider.update_title(video.provider_video_id, new_title)
+
+    for field, value in changes.items():
+        setattr(video, field, value)
+    await session.commit()
+    await session.refresh(video)
+    return video
+
+
+async def delete_video(session: AsyncSession, provider: VideoProvider, video_id: int) -> None:
+    video = await get_video(session, video_id)
+    _ensure_same_provider(video, provider)
+
+    provider_video_id = video.provider_video_id
+    if provider_video_id is None and video.provider_upload_id is not None:
+        state = await provider.get_state(video.provider_upload_id, None)
+        provider_video_id = state.video_id
+    if provider_video_id is not None:
+        await provider.delete(provider_video_id)
+
+    await session.delete(video)
+    await session.commit()
+
+
+async def list_public_videos(session: AsyncSession, filters: VideoFilters) -> Sequence[Video]:
+    query = select(Video).where(Video.status == VideoStatus.READY, Video.is_published.is_(True))
+    for field, value in filters.model_dump(exclude_none=True).items():
+        query = query.where(getattr(Video, field) == value)
+    result = await session.scalars(query.order_by(Video.created_at.desc()))
+    return result.all()
+
+
+async def get_public_video(session: AsyncSession, video_id: int) -> Video:
+    video = await get_video(session, video_id)
+    if video.status != VideoStatus.READY or not video.is_published:
+        raise VideoNotFoundError
+    return video
+
+
+async def _sync_with_provider(video: Video, provider: VideoProvider) -> None:
+    state = await provider.get_state(video.provider_upload_id, video.provider_video_id)
+    video.status = state.status
+    if state.video_id is not None:
+        video.provider_video_id = state.video_id
+    if state.playback_id is not None:
+        video.playback_id = state.playback_id
+    if state.duration_seconds is not None:
+        video.duration_seconds = state.duration_seconds
+    if state.thumbnail_url is not None:
+        video.thumbnail_url = state.thumbnail_url
+
+
+def _ensure_same_provider(video: Video, provider: VideoProvider) -> None:
+    if video.provider != provider.name:
+        raise ProviderMismatchError
+
+
+async def _ensure_catalog_items_exist(session: AsyncSession, values: Mapping[str, object]) -> None:
     for kind, field in CATALOG_FIELDS.items():
-        if await session.get(MODELS[kind], getattr(data, field)) is None:
+        if field in values and await session.get(MODELS[kind], values[field]) is None:
             raise CatalogItemMissingError(field)

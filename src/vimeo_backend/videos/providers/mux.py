@@ -11,7 +11,7 @@ from vimeo_backend.videos.providers.base import (
 
 MUX_API_URL = "https://api.mux.com"
 MUX_TITLE_MAX_LENGTH = 512
-UPLOAD_FAILED_STATUSES = ["errored", "cancelled", "timed_out"]
+UPLOAD_FAILED_STATUSES = {"errored", "cancelled", "timed_out"}
 
 
 def create_mux_client(token_id: str, token_secret: str) -> httpx.AsyncClient:

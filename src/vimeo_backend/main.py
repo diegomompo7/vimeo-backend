@@ -11,6 +11,7 @@ from vimeo_backend.core.config import get_settings
 from vimeo_backend.db.session import SessionDep, create_engine
 from vimeo_backend.videos.providers.factory import open_video_provider
 from vimeo_backend.videos.router import admin_router as videos_admin_router
+from vimeo_backend.videos.router import public_router as videos_public_router
 
 
 @asynccontextmanager
@@ -28,6 +29,7 @@ app = FastAPI(title="Vimeo Backend", lifespan=lifespan)
 
 app.include_router(catalog_public_router)
 app.include_router(catalog_admin_router)
+app.include_router(videos_public_router)
 app.include_router(videos_admin_router)
 
 

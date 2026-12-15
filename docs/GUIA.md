@@ -360,7 +360,7 @@ Dos ideas clave antes de leerlo:
 |---|---|
 | 1 | Trae `AsyncGenerator`, un **tipo** que describe una función asíncrona que entrega valores con `yield`. Solo sirve para documentar; no cambia lo que hace el programa. |
 | 2 | Trae `Annotated`, que permite añadir información extra a un tipo. |
-| 4 | Trae de FastAPI `Depends` (el sistema que "inyecta" cosas en las rutas automáticamente) y `Request` (la petición que está llegando). |
+| 4 | Trae de FastAPI `Depends` (el sistema que "inyecta" cosas en las rutas automáticamente) y `Request` (la petición que está llegando). |F
 | 5-10 | Trae de SQLAlchemy cuatro piezas: `create_async_engine` (crea el engine), `AsyncEngine` (su tipo), `async_sessionmaker` (la fábrica de sesiones) y `AsyncSession` (el tipo de una sesión). Los paréntesis solo sirven para repartir el import en varias líneas. |
 | 12 | Trae nuestra clase `Settings` de `config.py`. |
 | 15 | Define `create_engine`, que recibe la configuración y devuelve un engine. |
