@@ -19,3 +19,14 @@ def test_async_database_url_accepts_postgres_scheme() -> None:
 def test_unknown_video_provider_is_rejected() -> None:
     with pytest.raises(ValidationError):
         Settings(database_url="postgresql://user:pass@host:5432/db", video_provider="youtube")
+
+
+def test_log_level_defaults_to_info() -> None:
+    settings = Settings(_env_file=None, database_url="postgresql://user:pass@host:5432/db")
+
+    assert settings.log_level == "INFO"
+
+
+def test_unknown_log_level_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Settings(database_url="postgresql://user:pass@host:5432/db", log_level="LOUD")

@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     video_provider: Literal["mux"] = "mux"
     video_upload_cors_origin: str = "*"
     mux_token_id: str | None = None
