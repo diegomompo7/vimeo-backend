@@ -2,7 +2,7 @@
 
 Esta guía explica, paso a paso y sin dar nada por sabido, cómo está construido este proyecto y por qué. Se actualiza cada vez que se añade algo nuevo.
 
-**Última actualización:** paso 3 (modelos de las tablas y gestión del catálogo).
+**Última actualización:** paso 5 (vídeos con Mux y plataforma de vídeo intercambiable).
 
 ---
 
@@ -15,32 +15,35 @@ Esta guía explica, paso a paso y sin dar nada por sabido, cómo está construid
 5. [Paso 2 — La base del proyecto](#5-paso-2--la-base-del-proyecto)
 6. [Aplicación del patrón de 4 capas al proyecto](#6-aplicación-del-patrón-de-4-capas-al-proyecto)
 7. [Paso 3 — Modelos de las tablas y gestión del catálogo](#7-paso-3--modelos-de-las-tablas-y-gestión-del-catálogo)
-8. [Cómo arrancar y comprobar el proyecto](#8-cómo-arrancar-y-comprobar-el-proyecto)
-9. [Qué falta por hacer](#9-qué-falta-por-hacer)
-10. [Historial de cambios de esta guía](#10-historial-de-cambios-de-esta-guía)
+8. [Paso 5 — Vídeos](#8-paso-5--vídeos)
+9. [Cómo arrancar y comprobar el proyecto](#9-cómo-arrancar-y-comprobar-el-proyecto)
+10. [Qué falta por hacer](#10-qué-falta-por-hacer)
+11. [Historial de cambios de esta guía](#11-historial-de-cambios-de-esta-guía)
 
 ---
 
 ## 1. Qué es este proyecto
 
-Una plataforma de vídeos de clases de baile. Los vídeos se guardan en **Vimeo** y la gente los ve desde una web.
+Una plataforma de vídeos de clases de baile. Los vídeos se guardan en una **plataforma de vídeo** externa y la gente los ve desde una web.
+
+La plataforma es **intercambiable**: mientras se desarrolla se usa **Mux** (tiene un plan gratuito para pruebas) y más adelante se añadirá **Vimeo**. El resto del backend no sabe cuál está usando (ver sección 8). Por eso el proyecto se sigue llamando `vimeo-backend`, aunque ahora mismo trabaje con Mux.
 
 Hay tres piezas:
 
 | Pieza | Qué hace | Estado |
 |---|---|---|
-| **Este backend** (servidor) | Guarda la información de cada vídeo, gestiona el catálogo (artistas, estilos…) y se comunica con Vimeo | En construcción |
+| **Este backend** (servidor) | Guarda la información de cada vídeo, gestiona el catálogo (artistas, estilos…) y se comunica con la plataforma de vídeo | En construcción |
 | **Frontend público** (web) | Donde la gente ve y filtra los vídeos | Pendiente (sin diseño todavía) |
 | **Zona de administración** | Donde el administrador sube vídeos y gestiona el catálogo | Pendiente |
 
 ### Cómo se sube un vídeo (el plan completo)
 
-1. El administrador inicia sesión en la zona de administración.
+1. El administrador inicia sesión en la zona de administración. *(El login llega en el paso 4.)*
 2. Rellena el título, la descripción, el artista, el estilo, el tipo de clase y el branding, y elige el archivo.
-3. El backend le pide a Vimeo un "enlace de subida" y guarda los datos del vídeo en la base de datos.
-4. El navegador sube el archivo **directamente a Vimeo** usando ese enlace. El vídeo no pasa por nuestro servidor, que así no se satura con archivos grandes.
-5. Vimeo procesa el vídeo. El backend pregunta a Vimeo cómo va y, cuando termina, lo marca como "listo".
-6. La web pública muestra los vídeos listos y los reproduce con el reproductor oficial de Vimeo.
+3. El backend le pide a la plataforma un "enlace de subida" y guarda los datos del vídeo en la base de datos. *(Hecho en el paso 5.)*
+4. El navegador sube el archivo **directamente a la plataforma** usando ese enlace. El vídeo no pasa por nuestro servidor, que así no se satura con archivos grandes. *(Lo hará el frontend.)*
+5. La plataforma procesa el vídeo. El backend le pregunta cómo va y, cuando termina, lo marca como "listo". *(Hecho en el paso 5. En el paso 6 se añadirá además un aviso automático de la plataforma.)*
+6. La web pública muestra los vídeos listos y los reproduce. *(Lo hará el frontend.)*
 
 ---
 
@@ -61,6 +64,12 @@ Hay tres piezas:
 | **Asíncrono (`async` / `await`)** | Forma de programar en la que, mientras se espera una respuesta lenta (la base de datos, internet), el programa puede atender otras peticiones. |
 | **Test** | Un pequeño programa que comprueba automáticamente que otra parte del código funciona como debe. |
 | **Commit** | Un "punto de guardado" del proyecto en git, con un mensaje que explica qué cambió. |
+| **Plataforma de vídeo / proveedor** | El servicio externo que guarda, convierte y reproduce los vídeos (Mux o Vimeo). En el código se llama *provider*. |
+| **Asset** | Así llama Mux a un vídeo ya guardado en su plataforma. |
+| **Subida directa** | El navegador envía el archivo a la plataforma sin pasar por nuestro servidor, usando un enlace de subida que da la plataforma. |
+| **Playback ID** | Un código público de Mux que sirve para reproducir un vídeo y sacar su miniatura. |
+| **Log** | Un mensaje que el programa escribe en la consola para contar qué ha pasado, por ejemplo un error. |
+| **Webhook** | Un aviso automático que un servicio externo envía a nuestro backend cuando pasa algo (por ejemplo, "el vídeo ya está listo"). |
 
 ---
 
@@ -69,12 +78,12 @@ Hay tres piezas:
 | Decisión | Elección | Por qué |
 |---|---|---|
 | Lenguaje y framework del backend | **Python + FastAPI** | FastAPI es moderno, rápido y genera documentación automática de la API. |
-| Dónde se guardan los vídeos | **Vimeo** | Se encarga del almacenamiento, la conversión y la reproducción. |
-| Cómo se sube el archivo | **Directo del navegador a Vimeo** | El servidor no tiene que cargar con archivos de varios GB. |
+| Dónde se guardan los vídeos | **Una plataforma de vídeo intercambiable:** Mux ahora y Vimeo más adelante *(cambiado en el paso 5)* | La plataforma se encarga del almacenamiento, la conversión y la reproducción. Mux tiene un plan gratuito para desarrollar sin pagar. El código de cada plataforma va en su propio archivo, así que añadir Vimeo no obliga a tocar el resto (ver sección 8). |
+| Cómo se sube el archivo | **Directo del navegador a la plataforma** | El servidor no tiene que cargar con archivos de varios GB. |
 | Base de datos | **PostgreSQL en Supabase** | PostgreSQL es una base de datos muy fiable. Supabase nos la da alojada en internet. |
 | Dónde se publica el backend | **Railway** | Un servicio que ejecuta el backend en internet. |
 | Quién sube vídeos | **Un único administrador** | Su usuario y contraseña irán en la configuración (no hace falta una tabla de usuarios). |
-| Plan de Vimeo | **Lo decide el cliente** | Por eso la privacidad de los vídeos será una opción configurable, no algo fijo en el código. |
+| Plan de Vimeo | **Lo decide el cliente** | Por eso la privacidad de los vídeos será una opción configurable, no algo fijo en el código. Se aplicará cuando se añada Vimeo. |
 
 ### Librerías elegidas
 
@@ -84,7 +93,7 @@ Hay tres piezas:
 | `sqlalchemy[asyncio]` | Para leer y escribir en la base de datos desde Python sin escribir SQL a mano. |
 | `asyncpg` | El "conector" que permite a Python hablar con PostgreSQL de forma asíncrona. |
 | `pydantic-settings` | Lee la configuración (variables de entorno y `.env`) y comprueba que no falte nada. |
-| `httpx` | Para hacer peticiones a la API de Vimeo. (Se eligió en lugar de PyVimeo porque PyVimeo no es asíncrono.) |
+| `httpx` | Para hacer peticiones a la API de la plataforma de vídeo. Se eligió en lugar de PyVimeo porque PyVimeo no es asíncrono. Para Mux también se usa httpx directamente, así las dos plataformas se llaman de la misma forma. |
 | `pyjwt` | Para crear y comprobar el "pase" (token) del administrador tras iniciar sesión. |
 | `pwdlib[argon2]` | Para guardar la contraseña cifrada, nunca en texto plano. |
 | `ruff` *(solo desarrollo)* | Revisa el estilo del código y lo formatea automáticamente. |
@@ -151,16 +160,21 @@ Datos iniciales:
 | Columna | Tipo | Significado |
 |---|---|---|
 | `id` | número, automático | Identificador interno. |
-| `vimeo_id` | texto, obligatorio, único | El identificador del vídeo en Vimeo. Es lo que usa el reproductor. |
 | `title` | texto, obligatorio | Título. |
 | `description` | texto, opcional | Descripción. |
-| `status` | texto, por defecto `uploading` | En qué punto está: `uploading` (subiendo), `processing` (Vimeo lo está procesando), `ready` (listo) o `error`. La base de datos rechaza cualquier otro valor. |
-| `is_published` | sí/no, por defecto sí | Permite ocultar un vídeo al público sin borrarlo. |
-| `duration_seconds` | número, opcional | Duración. Se rellena cuando Vimeo termina de procesar. |
-| `thumbnail_url` | texto, opcional | Dirección de la miniatura que genera Vimeo. |
-| `size_bytes` | número, obligatorio | Tamaño del archivo. |
 | `artist_id`, `style_id`, `class_type_id`, `branding_id` | número, obligatorio | Claves foráneas a las tablas de catálogo. No se puede borrar un artista (o estilo…) si algún vídeo lo usa. |
+| `provider` | texto, obligatorio | En qué plataforma está el vídeo: `mux` o `vimeo`. La base de datos rechaza cualquier otro valor. |
+| `provider_upload_id` | texto, opcional, único | El identificador de la **subida** en la plataforma. Mux lo da al preparar la subida, antes de que exista el vídeo. |
+| `provider_video_id` | texto, opcional, único | El identificador del **vídeo** en la plataforma (en Mux, el *asset*). Está vacío hasta que la plataforma crea el vídeo. Antes se llamaba `vimeo_id` y era obligatorio. |
+| `playback_id` | texto, opcional | El código público para reproducir el vídeo y sacar su miniatura. |
+| `status` | texto, por defecto `uploading` | En qué punto está: `uploading` (subiendo), `processing` (la plataforma lo está procesando), `ready` (listo) o `error`. La base de datos rechaza cualquier otro valor. |
+| `is_published` | sí/no, por defecto sí | Permite ocultar un vídeo al público sin borrarlo. |
+| `duration_seconds` | número, opcional | La duración en segundos. La rellena el backend con el dato de la plataforma cuando termina de procesar. |
+| `thumbnail_url` | texto, opcional | La dirección de la miniatura. |
+| `size_bytes` | número grande, obligatorio, mayor que 0 | El tamaño del archivo. Lo envía el frontend al preparar la subida. Vimeo lo necesita para crear la subida. |
 | `created_at` / `updated_at` | fecha y hora | Cuándo se creó y cuándo se modificó por última vez. |
+
+> La tabla `videos` se cambió en el paso 5 para admitir varias plataformas. El SQL que se ejecutó está en la sección 8.
 
 **Seguridad (RLS):** está activada en todas las tablas sin reglas. Esto bloquea el acceso desde la API pública de Supabase; nuestro backend entra con el usuario de la base de datos y sí tiene acceso.
 
@@ -276,6 +290,8 @@ DATABASE_URL=postgresql://postgres.<project-id>:<password>@aws-1-eu-west-1.poole
 
 Se usa el formato `postgresql://` (el mismo que en Railway) para que la variable sea idéntica en los dos sitios. El código lo adapta por dentro.
 
+> En el paso 5 se añaden a `.env.example` las variables de Mux y la de los mensajes de consola (`LOG_LEVEL`). Ver sección 8.
+
 ### 5.6 `src/vimeo_backend/core/config.py` — la configuración
 
 ```python
@@ -320,6 +336,8 @@ Se usa el formato `postgresql://` (el mismo que en Railway) para que la variable
 | 17 | Si no empieza por ninguno, devuelve la dirección tal cual. |
 | 20 | `@lru_cache`: la primera vez que se llama a `get_settings()` lee la configuración; las siguientes devuelve lo ya leído, sin volver a abrir el `.env`. |
 | 21-22 | `get_settings()` crea y devuelve la configuración. Es la forma en que el resto del código pide la configuración. |
+
+> En el paso 5 se añaden a `Settings` las opciones de la plataforma de vídeo y `log_level`. El archivo completo actualizado está en la sección 8.
 
 ### 5.7 `src/vimeo_backend/db/session.py` — la conexión con la base de datos
 
@@ -428,7 +446,7 @@ Dos ideas clave antes de leerlo:
 | 30 | Envía a la base de datos la consulta más simple posible (`select 1`). Si la conexión falla, aquí salta el error. |
 | 31 | Si ha llegado hasta aquí, la base de datos responde: devuelve `{"status": "ok"}`. |
 
-> En el paso 3 se añaden a `main.py` las rutas del catálogo (ver 7.10).
+> En el paso 3 se añaden a `main.py` las rutas del catálogo (ver 7.10). En el paso 5, las de vídeos, la plataforma de vídeo y los mensajes de consola (ver sección 8).
 
 ### 5.9 Los tests
 
@@ -484,7 +502,7 @@ Dos ideas clave antes de leerlo:
 | 11 | Comprueba que la respuesta tiene el código 200 (que significa "todo bien"). |
 | 12 | Comprueba que el contenido es exactamente `{"status": "ok"}`. |
 
-> `/health/db` no tiene test automático porque necesita la base de datos real. Se comprueba a mano (ver sección 8).
+> `/health/db` no tiene test automático porque necesita la base de datos real. Se comprueba a mano (ver sección 9).
 
 ---
 
@@ -866,7 +884,7 @@ pyproject.toml           # CAMBIA: line-length pasa a 120
 
 > En este paso, `Video` solo se usa para comprobar si un elemento del catálogo está en uso antes de borrarlo. La gestión de vídeos llega en el paso 5.
 >
-> **Pendiente para el paso 5:** la tabla de Supabase tiene dos columnas más que este modelo todavía no describe: `duration_seconds` (número opcional) y `size_bytes` (número grande **obligatorio**). Habrá que añadirlas antes de guardar vídeos.
+> **Actualizado en el paso 5:** este es el modelo tal como quedó en el paso 3. En el paso 5, `vimeo_id` se cambió por `provider_video_id` y se añadieron `provider`, `provider_upload_id`, `playback_id`, `duration_seconds` y `size_bytes`. El modelo actual está en la sección 8.
 
 ---
 
@@ -1492,7 +1510,2403 @@ Pruebas a mano con la API arrancada (`uv run fastapi dev src/vimeo_backend/main.
 
 ---
 
-## 8. Cómo arrancar y comprobar el proyecto
+## 8. Paso 5 — Vídeos
+
+Objetivo: que el administrador pueda **preparar la subida** de un vídeo, **saber cómo va**, **editarlo** y **borrarlo**, y que el público pueda **ver la lista de vídeos listos** y filtrarla por el catálogo. Todo siguiendo las 4 capas del apartado 6.
+
+### 8.1 Qué se ha construido
+
+- Una **plataforma de vídeo intercambiable**: el backend habla con "una plataforma" sin saber cuál es. Ahora mismo es Mux (ver 8.2).
+- Las **rutas de vídeos**: dos públicas y seis de administración (ver 8.5).
+- **Mensajes de error en la consola** (*logs*): si la plataforma falla, el backend responde al navegador con un mensaje corto y escribe en la consola el detalle, para poder investigarlo.
+- **Cambios en la tabla `videos`** de Supabase para admitir varias plataformas (ver 8.3).
+
+#### El recorrido de una subida
+
+| # | Quién | Qué pasa | Estado del vídeo |
+|---|---|---|---|
+| 1 | Zona de administración | Envía `POST /admin/videos` con el título, el catálogo y el tamaño del archivo (`size_bytes`). | — |
+| 2 | Backend | Comprueba que el artista, el estilo, el tipo de clase y el branding existen. | — |
+| 3 | Backend → Mux | Pide un **enlace de subida**. Mux devuelve el enlace y un identificador de la subida (`provider_upload_id`). | — |
+| 4 | Backend | Guarda el vídeo en la base de datos y devuelve el vídeo y el enlace (`upload_url`). | `uploading` |
+| 5 | Navegador → Mux | Sube el archivo **directamente** a ese enlace. *(Lo hará el frontend.)* | `uploading` |
+| 6 | Mux | Cuando recibe el archivo, crea el vídeo (el *asset*) y empieza a procesarlo. | `processing` |
+| 7 | Backend → Mux | Cuando se le pregunta (ver 8.18, opciones A/B/C), consulta a Mux y copia en la base de datos el identificador del vídeo, el `playback_id`, la duración y la miniatura. | `ready` |
+| 8 | Público | El vídeo aparece en `GET /videos`. | `ready` |
+
+Si algo falla en Mux (la subida se cancela, caduca o el vídeo no se puede procesar), el estado pasa a `error`. Los estados `ready` y `error` son **finales**: una vez ahí, el backend ya no vuelve a preguntar a Mux.
+
+### 8.2 La idea clave: una plataforma intercambiable
+
+Piensa en un **enchufe**. La pared no sabe qué aparato vas a conectar, solo que tendrá la forma correcta. Mientras el aparato tenga esa forma, funciona.
+
+| Pieza | En el enchufe | En el código |
+|---|---|---|
+| La forma del enchufe | Lo que tiene que tener cualquier aparato | `VideoProvider` en `providers/base.py`: la lista de las 4 operaciones que debe saber hacer cualquier plataforma (preparar una subida, consultar el estado, cambiar el título y borrar). |
+| El aparato | Lo que se conecta | `MuxProvider` en `providers/mux.py`: hace esas 4 operaciones hablando con la API de Mux. |
+| Quien enchufa | Elige qué aparato conectar | `providers/factory.py`: al arrancar, crea el `MuxProvider` con las claves del `.env` y lo deja preparado para las rutas. |
+| La pared | Usa el aparato sin saber cuál es | `service.py`: solo llama a `provider.create_upload(...)`, `provider.get_state(...)`, etc. Nunca escribe "Mux". |
+
+**Qué ganamos:** para añadir Vimeo habrá que crear un archivo `providers/vimeo.py` con las mismas 4 operaciones y admitir `vimeo` en la configuración y en la fábrica. Las rutas y el servicio no cambian.
+
+**Cada vídeo recuerda su plataforma** en la columna `provider`. Si un día conviven vídeos de Mux y de Vimeo y el backend está configurado con una, no intentará consultar, editar ni borrar en ella un vídeo de la otra: responde **409 "Video belongs to another platform"**.
+
+### 8.3 Cambios en la base de datos (Supabase)
+
+Se ejecutaron en el **SQL Editor** de Supabase, en este orden.
+
+**Para admitir varias plataformas:**
+
+```sql
+1  alter table videos rename column vimeo_id to provider_video_id;
+2  alter table videos alter column provider_video_id drop not null;
+3  alter table videos add column provider text not null check (provider in ('mux', 'vimeo'));
+4  alter table videos add column provider_upload_id text unique;
+5  alter table videos add column playback_id text;
+```
+
+**Las dos columnas que faltaban** (ver la nota de 7.5):
+
+```sql
+6  alter table videos add column duration_seconds integer;
+7  alter table videos add column size_bytes bigint not null check (size_bytes > 0);
+```
+
+**Dos arreglos** que se detectaron al revisar la tabla para esta guía:
+
+```sql
+8  alter table videos
+9    drop constraint videos_branding_id_fkey,
+10   add constraint videos_branding_id_fkey foreign key (branding_id) references brandings(id) on delete restrict;
+11 alter table videos rename constraint videos_vimeo_id_key to videos_provider_video_id_key;
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1 | Cambia el nombre de `vimeo_id` a `provider_video_id`, porque ya no tiene por qué ser de Vimeo. Los datos y la regla de "no se puede repetir" se mantienen. |
+| 2 | Permite que esté vacía. Con Mux, el vídeo no existe hasta que el archivo termina de subir, así que al principio no hay identificador. |
+| 3 | Nueva columna `provider`, obligatoria. `check (...)` hace que la base de datos rechace cualquier valor que no sea `mux` o `vimeo`. |
+| 4 | Nueva columna `provider_upload_id`, opcional y única: el identificador de la subida. |
+| 5 | Nueva columna `playback_id`, opcional: el código público para reproducir. |
+| 6 | `duration_seconds`: número entero opcional. |
+| 7 | `size_bytes`: número grande (`bigint`, porque un vídeo puede pasar de 2 GB), obligatorio y mayor que 0. |
+| 8-10 | La clave foránea del branding era la única sin `on delete restrict`. Se quita y se vuelve a crear con él, igual que las otras tres. Al ir en una sola sentencia, la tabla nunca se queda sin la regla. |
+| 11 | Al cambiar el nombre de la columna (línea 1), PostgreSQL no cambia el nombre de su regla de "único". Este cambio es solo de nombre, para que no confunda. |
+
+> ⚠️ Las líneas 3 y 7 añaden columnas **obligatorias sin valor por defecto**. Funcionaron porque la tabla aún no tenía vídeos. Con filas ya guardadas, PostgreSQL no sabría qué poner en ellas y daría error.
+
+Para comprobar cómo está la tabla en cualquier momento (estas consultas solo leen):
+
+```sql
+select column_name, data_type, is_nullable, column_default
+from information_schema.columns
+where table_schema = 'public' and table_name = 'videos'
+order by ordinal_position;
+
+select conname, pg_get_constraintdef(oid)
+from pg_constraint
+where conrelid = 'public.videos'::regclass;
+```
+
+### 8.4 Configurar Mux
+
+1. Crear una cuenta en Mux.
+2. En el panel de Mux, ir a **Settings → Access Tokens** y crear un token con los permisos **Mux Video: Read + Write**.
+3. Copiar el *Token ID* y el *Token Secret* en el `.env`, en `MUX_TOKEN_ID` y `MUX_TOKEN_SECRET`.
+
+> ⚠️ Las claves de Mux son secretos: van en el `.env` (que no se sube a git) y, en el paso 6, en las variables del servicio de Railway. Nunca en el código ni en esta guía.
+
+Las variables nuevas de `.env.example`:
+
+```env
+# Mux access token (Settings → Access Tokens, permissions: Mux Video Read + Write)
+MUX_TOKEN_ID=
+MUX_TOKEN_SECRET=
+# Video platform used for new uploads: mux
+VIDEO_PROVIDER=mux
+# Origin allowed to upload files from the browser (use the frontend URL in production)
+VIDEO_UPLOAD_CORS_ORIGIN=*
+# true = Mux test assets (free, max 10 s, deleted after 24 h)
+MUX_TEST_MODE=false
+# Minimum level of the app's console messages: DEBUG, INFO, WARNING or ERROR
+LOG_LEVEL=INFO
+```
+
+| Variable | Qué significa |
+|---|---|
+| `MUX_TOKEN_ID` / `MUX_TOKEN_SECRET` | El "usuario" y la "contraseña" con los que el backend entra en la API de Mux. Si falta alguna, la API **no arranca** y avisa de que hacen falta las dos. |
+| `VIDEO_PROVIDER` | Qué plataforma usar. De momento solo admite `mux`; cualquier otro valor impide arrancar. |
+| `VIDEO_UPLOAD_CORS_ORIGIN` | Desde qué web se permite subir archivos al enlace de Mux. `*` significa "desde cualquiera", cómodo para desarrollar. En producción irá la dirección del frontend. |
+| `MUX_TEST_MODE` | Con `true`, los vídeos se crean en **modo de prueba**: son gratis, llevan el logo de Mux, duran como máximo 10 segundos y Mux los borra a las 24 horas. Útil para probar sin gastar. |
+| `LOG_LEVEL` | A partir de qué importancia se escriben los mensajes de la aplicación en la consola: `DEBUG` (todo), `INFO`, `WARNING` o `ERROR` (solo lo grave). Si no se pone, es `INFO`. |
+
+> Una variable escrita en la terminal tiene **prioridad** sobre el `.env`. Por ejemplo, `$env:MUX_TOKEN_SECRET="wrong"` antes de arrancar hace que Mux rechace las peticiones, sin tocar el `.env`. Así se probó el mensaje de error de la consola (ver 8.19). Para quitarla: `Remove-Item Env:MUX_TOKEN_SECRET`.
+
+### 8.5 Las rutas nuevas
+
+**Públicas** (las usará la web):
+
+| Método | Ruta | Qué hace | Respuestas posibles |
+|---|---|---|---|
+| GET | `/videos` | Lista los vídeos **listos y publicados**, del más nuevo al más antiguo. Se puede filtrar con `?artist_id=`, `?style_id=`, `?class_type_id=` y `?branding_id=` (se pueden combinar). | 200 |
+| GET | `/videos/{video_id}` | Devuelve un vídeo listo y publicado. | 200 · 404 si no existe, no está listo o no está publicado |
+
+**De administración:**
+
+| Método | Ruta | Qué hace | Respuestas posibles |
+|---|---|---|---|
+| GET | `/admin/videos` | Lista **todos** los vídeos. Antes, pregunta a la plataforma por los que aún no han terminado y actualiza su estado. | 200 |
+| GET | `/admin/videos/{video_id}` | Devuelve un vídeo, en cualquier estado. | 200 · 404 |
+| POST | `/admin/videos` | Crea el vídeo y prepara la subida. Devuelve el vídeo y el enlace de subida. | 201 · 422 datos no válidos o elemento del catálogo que no existe · 502 |
+| POST | `/admin/videos/{video_id}/refresh-status` | Pregunta a la plataforma cómo va ese vídeo y actualiza su estado. | 200 · 404 · 409 otra plataforma · 502 |
+| PATCH | `/admin/videos/{video_id}` | Cambia los datos indicados. Si cambia el título, también lo cambia en la plataforma. | 200 · 404 · 409 · 422 · 502 |
+| DELETE | `/admin/videos/{video_id}` | Borra el vídeo de la plataforma y de la base de datos. | 204 · 404 · 409 · 502 |
+
+**El código 502** significa "el servidor dependía de otro servicio y ese servicio ha fallado". Aquí, que Mux no respondió bien. El navegador solo recibe `{"detail": "Video platform is not available"}`; el detalle (qué respondió Mux y a qué petición) se escribe en la consola del backend.
+
+La respuesta pública (`/videos`) **no incluye** datos internos como el estado, el tamaño, si está publicado o los identificadores de la subida y del vídeo en la plataforma. Solo lleva lo que la web necesita para mostrar y reproducir, entre ello `provider` (qué reproductor usar) y `playback_id`.
+
+> ⚠️ Igual que en el paso 3, las rutas `/admin/...` **todavía no están protegidas**. Se protegen en el paso 4.
+
+### 8.6 Archivos nuevos y modificados
+
+```
+src/vimeo_backend/
+├─ core/
+│  ├─ config.py            # CAMBIA: opciones de la plataforma y log_level
+│  └─ logging_config.py    # NUEVO: mensajes de la aplicación en la consola
+├─ videos/
+│  ├─ models.py            # CAMBIA: columnas nuevas (capa 3)
+│  ├─ schemas.py           # NUEVO: forma de los datos (capa 2)
+│  ├─ service.py           # NUEVO: la lógica (capa 4)
+│  ├─ router.py            # NUEVO: las rutas (capa 1)
+│  └─ providers/           # NUEVO: las plataformas de vídeo
+│     ├─ base.py           #   la "forma del enchufe"
+│     ├─ mux.py            #   el adaptador de Mux
+│     └─ factory.py        #   elige y prepara la plataforma al arrancar
+└─ main.py                 # CAMBIA: logs, plataforma y rutas de vídeos
+tests/
+├─ conftest.py             # CAMBIA: sustituye también la plataforma
+├─ test_config.py          # CAMBIA: tests de log_level
+├─ test_logging_config.py  # NUEVO
+├─ test_mux_provider.py    # NUEVO
+├─ test_video_provider_factory.py  # NUEVO
+├─ test_video_service.py   # NUEVO
+└─ test_videos.py          # NUEVO
+.env.example               # CAMBIA: variables de Mux y LOG_LEVEL
+```
+
+> `providers/` tampoco tiene `__init__.py`, igual que `catalog/` y `videos/` (ver la nota de 7.2).
+
+---
+
+### 8.7 `src/vimeo_backend/core/config.py` — la configuración (CAMBIA)
+
+```python
+1  from functools import lru_cache
+2  from typing import Literal
+3
+4  from pydantic_settings import BaseSettings, SettingsConfigDict
+5
+6
+7  class Settings(BaseSettings):
+8      model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+9
+10     database_url: str
+11     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+12     video_provider: Literal["mux"] = "mux"
+13     video_upload_cors_origin: str = "*"
+14     mux_token_id: str | None = None
+15     mux_token_secret: str | None = None
+16     mux_test_mode: bool = False
+17
+18     @property
+19     def async_database_url(self) -> str:
+20         """Return DATABASE_URL using the asyncpg driver required by SQLAlchemy."""
+21         for prefix in ("postgresql://", "postgres://"):
+22             if self.database_url.startswith(prefix):
+23                 return "postgresql+asyncpg://" + self.database_url.removeprefix(prefix)
+24         return self.database_url
+25
+26
+27 @lru_cache
+28 def get_settings() -> Settings:
+29     return Settings()
+```
+
+Solo se explican las líneas nuevas. El resto está en 5.6 (allí con otros números de línea).
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 2 | Trae `Literal`, que sirve para decir "este dato solo puede tener uno de estos valores exactos". |
+| 11 | `LOG_LEVEL`: solo admite `DEBUG`, `INFO`, `WARNING` o `ERROR`. Con cualquier otro valor (por ejemplo, `LOUD`), la API no arranca y dice qué valores se aceptan. Si no se pone, vale `INFO`. |
+| 12 | `VIDEO_PROVIDER`: de momento solo admite `mux`. Cuando llegue Vimeo, se añadirá aquí: `Literal["mux", "vimeo"]`. |
+| 13 | `VIDEO_UPLOAD_CORS_ORIGIN`: texto; por defecto `*` (desde cualquier web). |
+| 14-15 | Las claves de Mux. Son **opcionales aquí** (`\| None = None`) porque solo hacen falta cuando la plataforma es Mux. Es `factory.py` (8.12) quien comprueba que estén al arrancar. Así, el día que se use Vimeo, no habrá que rellenar claves de Mux. |
+| 16 | `MUX_TEST_MODE`: sí/no. pydantic-settings convierte el texto del `.env` (`true`, `false`, `1`, `0`…) en un valor sí/no. |
+
+---
+
+### 8.8 `src/vimeo_backend/core/logging_config.py` — mensajes en la consola (NUEVO)
+
+```python
+1  import logging
+2
+3  APP_LOGGER = "vimeo_backend"
+4  LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+5
+6
+7  def configure_logging(level: str) -> None:
+8      """Print the app's log messages in the console, from `level` upwards."""
+9      logging.basicConfig(format=LOG_FORMAT)
+10     logging.getLogger(APP_LOGGER).setLevel(level)
+```
+
+Dos ideas antes de leerlo:
+
+- **Logger:** el "altavoz" con el que una parte del código escribe mensajes. Cada archivo crea el suyo con `logging.getLogger(__name__)`, y `__name__` es el nombre del archivo como se importa, por ejemplo `vimeo_backend.videos.router`.
+- **Los loggers forman un árbol por su nombre.** `vimeo_backend.videos.router` cuelga de `vimeo_backend`. Si se configura `vimeo_backend`, todos los archivos de la aplicación heredan esa configuración.
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1 | Trae `logging`, la herramienta de mensajes que viene incluida en Python (no hay que instalar nada). |
+| 3 | El nombre del logger "padre" de toda la aplicación. **Tiene que coincidir con el nombre del paquete** (`vimeo_backend`); si no, los mensajes de los archivos no colgarían de él. Un test lo comprueba (8.17). |
+| 4 | El formato de cada mensaje: fecha y hora (`asctime`), importancia (`levelname`), quién lo escribe (`name`) y el texto (`message`). |
+| 7 | Define `configure_logging`, que recibe el nivel (`INFO`, `WARNING`…). |
+| 8 | Comentario de documentación. |
+| 9 | `basicConfig` prepara la salida de los mensajes por la consola con el formato de la línea 4. Si alguien ya la había preparado antes, no hace nada. |
+| 10 | Pone el nivel **solo** al logger de la aplicación. Las librerías (httpx, SQLAlchemy…) se quedan en su nivel por defecto, `WARNING`, así que sus mensajes informativos no llenan la consola. |
+
+Un mensaje real se ve así:
+
+```
+2026-12-16 13:51:02,478 WARNING vimeo_backend.videos.router: Video platform failed: Mux responded 401 to POST /video/v1/uploads (cause: None)
+```
+
+> `fastapi dev` solo configura sus propios mensajes (los de `uvicorn`), por eso `basicConfig` funciona y los dos tipos de mensaje conviven en la misma consola.
+
+---
+
+### 8.9 `src/vimeo_backend/videos/models.py` (capa 3, CAMBIA)
+
+```python
+1  from datetime import datetime
+2
+3  from sqlalchemy import (
+4      BigInteger,
+5      DateTime,
+6      ForeignKey,
+7      Identity,
+8      Integer,
+9      Text,
+10     func,
+11     true,
+12 )
+13 from sqlalchemy.orm import Mapped, mapped_column
+14
+15 from vimeo_backend.db.base import Base
+16
+17
+18 class Video(Base):
+19     __tablename__ = "videos"
+20
+21     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+22     title: Mapped[str] = mapped_column(Text)
+23     description: Mapped[str | None] = mapped_column(Text)
+24     artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id", ondelete="RESTRICT"), index=True)
+25     style_id: Mapped[int] = mapped_column(ForeignKey("styles.id", ondelete="RESTRICT"), index=True)
+26     class_type_id: Mapped[int] = mapped_column(ForeignKey("class_types.id", ondelete="RESTRICT"), index=True)
+27     branding_id: Mapped[int] = mapped_column(ForeignKey("brandings.id", ondelete="RESTRICT"), index=True)
+28     provider: Mapped[str] = mapped_column(Text)
+29     provider_upload_id: Mapped[str | None] = mapped_column(Text, unique=True)
+30     provider_video_id: Mapped[str | None] = mapped_column(Text, unique=True)
+31     playback_id: Mapped[str | None] = mapped_column(Text)
+32     thumbnail_url: Mapped[str | None] = mapped_column(Text)
+33     is_published: Mapped[bool] = mapped_column(server_default=true())
+34     status: Mapped[str] = mapped_column(Text, server_default="uploading")
+35     duration_seconds: Mapped[int | None] = mapped_column(Integer)
+36     size_bytes: Mapped[int] = mapped_column(BigInteger)
+37     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+38     updated_at: Mapped[datetime] = mapped_column(
+39         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+40     )
+```
+
+Solo se explican las líneas que cambian respecto a 7.5. Cada una corresponde a una columna del SQL de 8.3.
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 8 | Nuevo import: `Integer`, el número entero normal de PostgreSQL (`integer`), para la duración. |
+| 28 | `provider`: texto obligatorio (`mux` o `vimeo`). Quien comprueba que el valor es válido es la base de datos (el `check` de 8.3). |
+| 29 | `provider_upload_id`: texto opcional y único. |
+| 30 | `provider_video_id`: sustituye a `vimeo_id`. Ahora es **opcional** (`\| None`) porque con Mux no existe hasta que termina la subida. |
+| 31 | `playback_id`: texto opcional. |
+| 35 | `duration_seconds`: número entero opcional. |
+| 36 | `size_bytes`: número grande **obligatorio** (`Mapped[int]`, sin `\| None`). |
+
+---
+
+### 8.10 `src/vimeo_backend/videos/providers/base.py` — la "forma del enchufe" (NUEVO)
+
+```python
+1  from dataclasses import dataclass
+2  from enum import StrEnum
+3  from typing import Protocol
+4
+5
+6  class VideoStatus(StrEnum):
+7      UPLOADING = "uploading"
+8      PROCESSING = "processing"
+9      READY = "ready"
+10     ERROR = "error"
+11
+12
+13 @dataclass(frozen=True)
+14 class PreparedUpload:
+15     upload_url: str
+16     upload_id: str | None = None
+17     video_id: str | None = None
+18
+19
+20 @dataclass(frozen=True)
+21 class ProviderVideoState:
+22     status: VideoStatus
+23     video_id: str | None = None
+24     playback_id: str | None = None
+25     duration_seconds: int | None = None
+26     thumbnail_url: str | None = None
+27
+28
+29 class VideoProviderError(Exception):
+30     pass
+31
+32
+33 class VideoProvider(Protocol):
+34     name: str
+35
+36     async def create_upload(self, title: str, size_bytes: int) -> PreparedUpload: ...
+37     async def get_state(self, upload_id: str | None, video_id: str | None) -> ProviderVideoState: ...
+38     async def update_title(self, video_id: str, title: str) -> None: ...
+39     async def delete(self, video_id: str) -> None: ...
+```
+
+Este archivo **no habla con ninguna plataforma**. Solo define el "idioma común" entre el servicio y cualquier plataforma: qué estados existen, qué datos se intercambian y qué operaciones hay.
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1 | Trae `dataclass`, que crea "cajas de datos" sin escribir código repetitivo. |
+| 2 | Trae `StrEnum`, una lista cerrada de valores que además se comportan como texto. |
+| 3 | Trae `Protocol`, que sirve para describir una forma (ver línea 33). |
+| 6-10 | `VideoStatus`: los 4 estados posibles de un vídeo. Son los mismos que admite el `check` de la columna `status`. Como es un `StrEnum`, `VideoStatus.READY` **es** el texto `"ready"`: se guarda tal cual en la base de datos y se compara directamente con lo leído de ella. Así se evitan erratas al escribir el texto a mano. |
+| 13 | `@dataclass(frozen=True)`: convierte la clase de debajo en una caja de datos. `frozen=True` hace que, una vez creada, no se pueda modificar. |
+| 14-17 | `PreparedUpload`: lo que devuelve una plataforma al preparar una subida. El enlace (`upload_url`) siempre existe. `upload_id` y `video_id` son opcionales porque cada plataforma da uno u otro: Mux da el de la subida (el vídeo aún no existe); otras plataformas pueden dar ya el del vídeo. |
+| 20-26 | `ProviderVideoState`: lo que devuelve una plataforma al preguntarle cómo va un vídeo. Solo `status` es obligatorio; el resto llega cuando el vídeo está listo. |
+| 29-30 | `VideoProviderError`: **el único error** que puede salir de una plataforma. Cualquier fallo de Mux (no responde, responde 401, 500…) se convierte en este error. Así el servicio y el router solo tienen que vigilar uno, sea cual sea la plataforma. |
+| 33 | `VideoProvider(Protocol)`: la forma del enchufe. Cualquier clase que tenga lo que se lista debajo **encaja**, sin tener que heredar de esta. `MuxProvider` encaja porque tiene todo lo que pide. |
+| 34 | Toda plataforma tiene un nombre (`"mux"`). Es lo que se guarda en la columna `provider`. |
+| 36 | Preparar una subida: recibe el título y el tamaño y devuelve un `PreparedUpload`. El tamaño no lo usa Mux, pero está en la forma común porque Vimeo lo necesita. |
+| 37 | Consultar el estado: recibe el identificador de la subida y/o el del vídeo (el que se tenga) y devuelve un `ProviderVideoState`. |
+| 38 | Cambiar el título en la plataforma. |
+| 39 | Borrar el vídeo de la plataforma. |
+| 36-39 | `async`: son operaciones que esperan respuesta de internet. Los `...` significan "aquí no hay código": solo se describe la forma, cada plataforma pone el suyo. |
+
+---
+
+### 8.11 `src/vimeo_backend/videos/providers/mux.py` — el adaptador de Mux (NUEVO)
+
+Es el único archivo del proyecto que sabe hablar con Mux. Traduce las 4 operaciones de la "forma del enchufe" (8.10) a peticiones a la API de Mux, y traduce las respuestas de Mux a nuestro idioma común (`VideoStatus`, `PreparedUpload`, `ProviderVideoState`).
+
+```python
+1  from typing import Any
+2
+3  import httpx
+4
+5  from vimeo_backend.videos.providers.base import (
+6      PreparedUpload,
+7      ProviderVideoState,
+8      VideoProviderError,
+9      VideoStatus,
+10 )
+11
+12 MUX_API_URL = "https://api.mux.com"
+13 MUX_TITLE_MAX_LENGTH = 512
+14 UPLOAD_FAILED_STATUSES = {"errored", "cancelled", "timed_out"}
+15
+16
+17 def create_mux_client(token_id: str, token_secret: str) -> httpx.AsyncClient:
+18     return httpx.AsyncClient(base_url=MUX_API_URL, auth=(token_id, token_secret), timeout=10.0)
+19
+20
+21 class MuxProvider:
+22     name = "mux"
+23
+24     def __init__(self, client: httpx.AsyncClient, cors_origin: str, test_mode: bool = False) -> None:
+25         self._client = client
+26         self._cors_origin = cors_origin
+27         self._test_mode = test_mode
+28
+29     async def create_upload(self, title: str, size_bytes: int) -> PreparedUpload:
+30         body = {
+31             "cors_origin": self._cors_origin,
+32             "test": self._test_mode,
+33             "new_asset_settings": {"playback_policies": ["public"], "meta": {"title": title[:MUX_TITLE_MAX_LENGTH]}},
+34         }
+35         upload = await self._request("POST", "/video/v1/uploads", body=body)
+36         return PreparedUpload(upload_url=upload["url"], upload_id=upload["id"])
+37
+38     async def get_state(self, upload_id: str | None, video_id: str | None) -> ProviderVideoState:
+39         if video_id is None:
+40             if upload_id is None:
+41                 raise VideoProviderError("Mux needs an upload id or an asset id")
+42             upload = await self._request("GET", f"/video/v1/uploads/{upload_id}")
+43             if upload["status"] in UPLOAD_FAILED_STATUSES:
+44                 return ProviderVideoState(status=VideoStatus.ERROR)
+45             if upload["status"] != "asset_created":
+46                 return ProviderVideoState(status=VideoStatus.UPLOADING)
+47             video_id = upload["asset_id"]
+48
+49         asset = await self._request("GET", f"/video/v1/assets/{video_id}")
+50         return _asset_to_state(asset)
+51
+52     async def update_title(self, video_id: str, title: str) -> None:
+53         body = {"meta": {"title": title[:MUX_TITLE_MAX_LENGTH]}}
+54         await self._request("PATCH", f"/video/v1/assets/{video_id}", body=body)
+55
+56     async def delete(self, video_id: str) -> None:
+57         await self._request("DELETE", f"/video/v1/assets/{video_id}", allow_not_found=True)
+58
+59     async def _request(
+60         self, method: str, path: str, body: dict[str, Any] | None = None, allow_not_found: bool = False
+61     ) -> dict[str, Any]:
+62         try:
+63             response = await self._client.request(method, path, json=body)
+64         except httpx.HTTPError as error:
+65             raise VideoProviderError(f"Mux request failed: {method} {path}") from error
+66         if allow_not_found and response.status_code == httpx.codes.NOT_FOUND:
+67             return {}
+68         if response.is_error:
+69             raise VideoProviderError(f"Mux responded {response.status_code} to {method} {path}")
+70         if response.status_code == httpx.codes.NO_CONTENT:
+71             return {}
+72         return response.json()["data"]
+73
+74
+75 def _asset_to_state(asset: dict[str, Any]) -> ProviderVideoState:
+76     asset_id = asset["id"]
+77     if asset["status"] == "errored":
+78         return ProviderVideoState(status=VideoStatus.ERROR, video_id=asset_id)
+79     if asset["status"] != "ready":
+80         return ProviderVideoState(status=VideoStatus.PROCESSING, video_id=asset_id)
+81
+82     playback_id = asset["playback_ids"][0]["id"]
+83     duration = asset.get("duration")
+84     return ProviderVideoState(
+85         status=VideoStatus.READY,
+86         video_id=asset_id,
+87         playback_id=playback_id,
+88         duration_seconds=round(duration) if duration is not None else None,
+89         thumbnail_url=f"https://image.mux.com/{playback_id}/thumbnail.jpg",
+90     )
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1 | Trae `Any` ("cualquier tipo"), para describir las respuestas JSON de Mux, que pueden traer de todo. |
+| 3 | Trae `httpx`, la librería con la que se hacen las peticiones a internet. |
+| 5-10 | Trae del archivo `base.py` las piezas del idioma común. |
+| 12 | La dirección de la API de Mux. |
+| 13 | El título más largo que Mux admite en `meta.title`. Nuestros títulos ya están limitados a 255 (ver 8.13), así que el recorte de las líneas 33 y 53 es solo una red de seguridad. |
+| 14 | Los estados con los que Mux indica que una **subida** ha fallado: con error, cancelada o caducada. |
+| 17-18 | `create_mux_client` crea el "navegador" que habla con Mux. `base_url` evita repetir la dirección en cada petición. `auth=(token_id, token_secret)` envía las claves en cada petición, como pide Mux. `timeout=10.0`: si Mux tarda más de 10 segundos, se abandona la petición en vez de dejarla colgada (y acaba en un 502). |
+| 21 | `MuxProvider` no hereda de `VideoProvider`: simplemente tiene todo lo que la forma pide, y con eso encaja. |
+| 22 | Su nombre: `"mux"`. Es lo que se guarda en la columna `provider`. |
+| 24-27 | Al crearlo, guarda el navegador, el origen permitido para subir y si se usa el modo de prueba. El guion bajo delante (`_client`) indica "uso interno de la clase". |
+| 29 | Preparar una subida. Recibe `size_bytes` porque la forma común lo pide, pero Mux no lo necesita y no lo usa. |
+| 30-34 | Los datos que se envían a Mux: desde qué web se permite subir (`cors_origin`), si es de prueba (`test`) y cómo debe crear el vídeo cuando llegue el archivo (`new_asset_settings`): reproducción pública (`playback_policies: ["public"]`, cualquiera con el `playback_id` puede verlo) y el título que se verá en el panel de Mux. |
+| 35 | Pide a Mux una subida nueva (`POST /video/v1/uploads`). |
+| 36 | Devuelve el enlace de subida y el identificador de la subida. No hay identificador de vídeo: Mux aún no lo ha creado. |
+| 38 | Consultar el estado. Recibe lo que tengamos guardado: el identificador de la subida, el del vídeo o los dos. |
+| 39-41 | Si no se tiene el del vídeo ni el de la subida, no hay nada que consultar: es un error. |
+| 42 | Si aún no se tiene el identificador del vídeo, pregunta por la subida. |
+| 43-44 | Si la subida ha fallado → estado `error`. |
+| 45-46 | Si Mux todavía no ha creado el vídeo (por ejemplo, sigue esperando el archivo) → estado `uploading`. |
+| 47 | Si ya lo ha creado (`asset_created`), la subida dice cuál es su identificador. |
+| 49-50 | Pregunta por el vídeo (el *asset*) y traduce la respuesta con `_asset_to_state` (línea 75). |
+| 52-54 | Cambiar el título: envía a Mux solo el título nuevo (`PATCH`). |
+| 56-57 | Borrar el vídeo. `allow_not_found=True`: si Mux responde que no existe (por ejemplo, un vídeo de prueba que Mux ya borró a las 24 horas), se da por borrado y no es un error. |
+| 59-61 | `_request` es la única función que hace peticiones a Mux. Así, todo el manejo de errores está en un solo sitio. |
+| 62-63 | Hace la petición con el método (`GET`, `POST`…), la dirección y los datos en JSON. |
+| 64-65 | Si ni siquiera hubo respuesta (sin conexión, se agotaron los 10 segundos…), lanza nuestro `VideoProviderError`. `from error` guarda el fallo original como **causa**: es lo que aparece en el mensaje de la consola como `(cause: ...)`. |
+| 66-67 | Si se permitió el "no existe" y Mux responde 404, devuelve un resultado vacío. |
+| 68-69 | Si Mux responde con un error (códigos 400 a 599), lanza `VideoProviderError` con el código y la petición, por ejemplo: `Mux responded 401 to POST /video/v1/uploads`. Aquí no hay causa, por eso en la consola sale `(cause: None)`. |
+| 70-71 | Si Mux responde 204 ("hecho, sin contenido", lo que responde al borrar), devuelve un resultado vacío. |
+| 72 | Mux envuelve sus respuestas en `{"data": {...}}`. Se devuelve solo lo de dentro. |
+| 75 | `_asset_to_state` traduce un vídeo de Mux a nuestro `ProviderVideoState`. El guion bajo indica que solo se usa en este archivo. |
+| 76 | El identificador del vídeo en Mux. |
+| 77-78 | Si Mux no pudo procesarlo → estado `error`. |
+| 79-80 | Si aún no está listo → estado `processing`. |
+| 82 | El primer `playback_id` del vídeo (se pidió uno público en la línea 33). |
+| 83 | La duración. Se lee con `.get(...)` porque podría no venir; en ese caso, `None`. |
+| 84-90 | El vídeo está listo: devuelve el estado `ready` con todos sus datos. La duración se **redondea** a segundos enteros (Mux la da con decimales, por ejemplo `9.97`). La miniatura se construye con el `playback_id` y el servicio de imágenes de Mux: `https://image.mux.com/{playback_id}/thumbnail.jpg`. |
+
+---
+
+### 8.12 `src/vimeo_backend/videos/providers/factory.py` — preparar la plataforma (NUEVO)
+
+```python
+1  from collections.abc import AsyncGenerator
+2  from contextlib import asynccontextmanager
+3  from typing import Annotated
+4
+5  from fastapi import Depends, Request
+6
+7  from vimeo_backend.core.config import Settings
+8  from vimeo_backend.videos.providers.base import VideoProvider
+9  from vimeo_backend.videos.providers.mux import MuxProvider, create_mux_client
+10
+11
+12 @asynccontextmanager
+13 async def open_video_provider(settings: Settings) -> AsyncGenerator[VideoProvider]:
+14     if not settings.mux_token_id or not settings.mux_token_secret:
+15         raise RuntimeError("MUX_TOKEN_ID and MUX_TOKEN_SECRET are required when VIDEO_PROVIDER=mux")
+16     async with create_mux_client(settings.mux_token_id, settings.mux_token_secret) as client:
+17         yield MuxProvider(client, cors_origin=settings.video_upload_cors_origin, test_mode=settings.mux_test_mode)
+18
+19
+20 def get_video_provider(request: Request) -> VideoProvider:
+21     return request.app.state.video_provider
+22
+23
+24 VideoProviderDep = Annotated[VideoProvider, Depends(get_video_provider)]
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1-3 | Traen los mismos tipos y herramientas que `session.py` y `main.py`: `AsyncGenerator`, `asynccontextmanager` y `Annotated`. |
+| 5 | Trae `Depends` y `Request` de FastAPI. |
+| 7-9 | Trae la configuración, la forma del enchufe y las piezas de Mux. |
+| 12-13 | `open_video_provider` es un bloque con un "antes" y un "después", como `lifespan` (ver 5.8): antes de entregar la plataforma la prepara, y al apagar la cierra. Devuelve un `VideoProvider` (la forma), no un `MuxProvider`: quien la recibe no sabe que es Mux. |
+| 14-15 | Si faltan las claves de Mux, lanza un error y **la API no arranca**. Es mejor enterarse al arrancar que en la primera subida. |
+| 16 | Abre el navegador de httpx. `async with` garantiza que sus conexiones se cierran al apagar la aplicación. |
+| 17 | Crea el `MuxProvider` con la configuración y lo entrega con `yield`. Aquí es donde, al añadir Vimeo, se elegirá uno u otro según `settings.video_provider`. |
+| 20-21 | `get_video_provider` recoge la plataforma que se guardó en la aplicación al arrancar (ver 8.16). Es igual que `get_session` con la fábrica de sesiones. |
+| 24 | `VideoProviderDep` es un atajo, como `SessionDep`: en una ruta, escribir `provider: VideoProviderDep` hace que FastAPI entregue la plataforma. En los tests de las rutas se sustituye por `None`, porque allí el servicio también es falso; los tests del servicio usan una plataforma falsa (ver 8.17). |
+
+---
+
+### 8.13 `src/vimeo_backend/videos/schemas.py` (capa 2, NUEVO)
+
+```python
+1  from datetime import datetime
+2  from typing import Annotated, Self
+3
+4  from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+5
+6  VideoTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+7  NULLABLE_FIELDS = {"description"}
+8
+9
+10 class VideoCreateIn(BaseModel):
+11     title: VideoTitle
+12     description: str | None = None
+13     artist_id: int
+14     style_id: int
+15     class_type_id: int
+16     branding_id: int
+17     size_bytes: int = Field(gt=0)
+18     is_published: bool = True
+19
+20
+21 class VideoUpdateIn(BaseModel):
+22     title: VideoTitle | None = None
+23     description: str | None = None
+24     artist_id: int | None = None
+25     style_id: int | None = None
+26     class_type_id: int | None = None
+27     branding_id: int | None = None
+28     is_published: bool | None = None
+29
+30     @model_validator(mode="after")
+31     def reject_null_values(self) -> Self:
+32         for field in self.model_fields_set - NULLABLE_FIELDS:
+33             if getattr(self, field) is None:
+34                 raise ValueError(f"{field} cannot be null")
+35         return self
+36
+37
+38 class VideoFilters(BaseModel):
+39     artist_id: int | None = None
+40     style_id: int | None = None
+41     class_type_id: int | None = None
+42     branding_id: int | None = None
+43
+44
+45 class VideoOut(BaseModel):
+46     model_config = ConfigDict(from_attributes=True)
+47
+48     id: int
+49     title: str
+50     description: str | None
+51     artist_id: int
+52     style_id: int
+53     class_type_id: int
+54     branding_id: int
+55     provider: str
+56     status: str
+57     is_published: bool
+58     playback_id: str | None
+59     thumbnail_url: str | None
+60     duration_seconds: int | None
+61     size_bytes: int
+62     created_at: datetime
+63     updated_at: datetime
+64
+65
+66 class PublicVideoOut(BaseModel):
+67     model_config = ConfigDict(from_attributes=True)
+68
+69     id: int
+70     title: str
+71     description: str | None
+72     artist_id: int
+73     style_id: int
+74     class_type_id: int
+75     branding_id: int
+76     provider: str
+77     playback_id: str
+78     thumbnail_url: str | None
+79     duration_seconds: int | None
+80     created_at: datetime
+81
+82
+83 class VideoUploadOut(BaseModel):
+84     video: VideoOut
+85     upload_url: str
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1 | Trae `datetime`, para las fechas de las respuestas. |
+| 2 | Trae `Annotated` y `Self` ("la propia clase", para el validador). |
+| 4 | Trae de Pydantic: `BaseModel` (la base de todos los schemas), `ConfigDict` (opciones), `Field` (reglas de un campo), `StringConstraints` (reglas de un texto) y `model_validator` (una comprobación propia). |
+| 6 | `VideoTitle`: un tipo de texto reutilizable. Quita los espacios del principio y del final, y después exige entre 1 y 255 caracteres. Un título de solo espacios se queda vacío y se rechaza. |
+| 7 | Los campos que **sí** se pueden vaciar (poner a `null`) al editar: solo la descripción. |
+| 10-18 | `VideoCreateIn`: lo que se envía para crear un vídeo. El tamaño tiene que ser mayor que 0 (`Field(gt=0)`, como el `check` de la base de datos). Si no se dice nada, el vídeo se publica (`is_published = True`). No hay `status` ni `provider`: esos los pone el backend. |
+| 21-28 | `VideoUpdateIn`: lo que se envía para editar. Todo es opcional porque con `PATCH` solo se envía lo que cambia. |
+| 30-31 | `@model_validator(mode="after")`: una comprobación propia que se ejecuta **después** de las normales. |
+| 32 | `model_fields_set` son los campos que **de verdad venían** en el JSON. Se recorren todos menos los que se pueden vaciar. |
+| 33-34 | Si alguno venía con `null`, se rechaza con un 422, por ejemplo `title cannot be null`. Sin esto, `{"title": null}` intentaría guardar un título vacío en una columna obligatoria y la base de datos daría un error 500. |
+| 35 | Si todo está bien, devuelve los datos. |
+| 38-42 | `VideoFilters`: los 4 filtros opcionales de la lista pública. Se leen de la dirección (`?style_id=2`). |
+| 45-46 | `VideoOut`: lo que devuelven las rutas de administración. `from_attributes=True` permite crearlo directamente a partir de un `Video` de la base de datos. |
+| 48-63 | Sus campos: todos los del vídeo, menos los identificadores de la subida y del vídeo en la plataforma, que son internos. |
+| 66-80 | `PublicVideoOut`: lo que ve el público. Sin estado, tamaño ni `is_published`. `playback_id` es **obligatorio** (`str`, sin `\| None`), porque solo se muestran vídeos listos y esos siempre lo tienen. Si alguno no lo tuviera, fallaría en vez de enviar un vídeo que no se puede reproducir. |
+| 83-85 | `VideoUploadOut`: la respuesta al crear un vídeo, con el vídeo y el enlace de subida. |
+
+---
+
+### 8.14 `src/vimeo_backend/videos/service.py` (capa 4, NUEVO)
+
+Aquí están las reglas de negocio. Como en el catálogo, este archivo no sabe nada de HTTP: lanza sus propios errores y es el router quien los convierte en códigos (404, 409…).
+
+```python
+1   import logging
+2   from collections.abc import Mapping, Sequence
+3
+4   from sqlalchemy import select
+5   from sqlalchemy.ext.asyncio import AsyncSession
+6
+7   from vimeo_backend.catalog.schemas import CatalogKind
+8   from vimeo_backend.catalog.service import MODELS
+9   from vimeo_backend.videos.models import Video
+10  from vimeo_backend.videos.providers.base import VideoProvider, VideoProviderError, VideoStatus
+11  from vimeo_backend.videos.schemas import VideoCreateIn, VideoFilters, VideoUpdateIn
+12
+13  logger = logging.getLogger(__name__)
+14
+15  CATALOG_FIELDS: dict[CatalogKind, str] = {
+16      CatalogKind.ARTIST: "artist_id",
+17      CatalogKind.STYLE: "style_id",
+18      CatalogKind.CLASS_TYPE: "class_type_id",
+19      CatalogKind.BRANDING: "branding_id",
+20  }
+21  FINAL_STATUSES = {VideoStatus.READY, VideoStatus.ERROR}
+22
+23
+24  class VideoNotFoundError(Exception):
+25      pass
+26
+27
+28  class CatalogItemMissingError(Exception):
+29      def __init__(self, field: str) -> None:
+30          super().__init__(field)
+31          self.field = field
+32
+33
+34  class ProviderMismatchError(Exception):
+35      pass
+36
+37
+38  async def create_video(session: AsyncSession, provider: VideoProvider, data: VideoCreateIn) -> tuple[Video, str]:
+39      await _ensure_catalog_items_exist(session, data.model_dump())
+40      prepared = await provider.create_upload(data.title, data.size_bytes)
+41      video = Video(
+42          **data.model_dump(),
+43          provider=provider.name,
+44          provider_upload_id=prepared.upload_id,
+45          provider_video_id=prepared.video_id,
+46          status=VideoStatus.UPLOADING,
+47      )
+48      session.add(video)
+49      await session.commit()
+50      await session.refresh(video)
+51      return video, prepared.upload_url
+52
+53
+54  async def refresh_status(session: AsyncSession, provider: VideoProvider, video_id: int) -> Video:
+55      video = await get_video(session, video_id)
+56      _ensure_same_provider(video, provider)
+57      if video.status in FINAL_STATUSES:
+58          return video
+59
+60      await _sync_with_provider(video, provider)
+61      await session.commit()
+62      await session.refresh(video)
+63      return video
+64
+65
+66  async def get_video(session: AsyncSession, video_id: int) -> Video:
+67      video = await session.get(Video, video_id)
+68      if video is None:
+69          raise VideoNotFoundError
+70      return video
+71
+72
+73  async def list_admin_videos(session: AsyncSession, provider: VideoProvider) -> Sequence[Video]:
+74      result = await session.scalars(select(Video).order_by(Video.created_at.desc()))
+75      videos = result.all()
+76
+77      synced: list[Video] = []
+78      for video in videos:
+79          if video.provider == provider.name and video.status not in FINAL_STATUSES:
+80              try:
+81                  await _sync_with_provider(video, provider)
+82              except VideoProviderError as error:
+83                  logger.warning("Could not sync video %s: %s (cause: %r)", video.id, error, error.__cause__)
+84              else:
+85                  synced.append(video)
+86      if synced:
+87          await session.commit()
+88          for video in synced:
+89              await session.refresh(video)
+90      return videos
+91
+92
+93  async def update_video(session: AsyncSession, provider: VideoProvider, video_id: int, data: VideoUpdateIn) -> Video:
+94      video = await get_video(session, video_id)
+95      changes = data.model_dump(exclude_unset=True)
+96      await _ensure_catalog_items_exist(session, changes)
+97
+98      new_title = changes.get("title")
+99      if new_title is not None and new_title != video.title and video.provider_video_id is not None:
+100         _ensure_same_provider(video, provider)
+101         await provider.update_title(video.provider_video_id, new_title)
+102
+103     for field, value in changes.items():
+104         setattr(video, field, value)
+105     await session.commit()
+106     await session.refresh(video)
+107     return video
+108
+109
+110 async def delete_video(session: AsyncSession, provider: VideoProvider, video_id: int) -> None:
+111     video = await get_video(session, video_id)
+112     _ensure_same_provider(video, provider)
+113
+114     provider_video_id = video.provider_video_id
+115     if provider_video_id is None and video.provider_upload_id is not None:
+116         state = await provider.get_state(video.provider_upload_id, None)
+117         provider_video_id = state.video_id
+118     if provider_video_id is not None:
+119         await provider.delete(provider_video_id)
+120
+121     await session.delete(video)
+122     await session.commit()
+123
+124
+125 async def list_public_videos(session: AsyncSession, filters: VideoFilters) -> Sequence[Video]:
+126     query = select(Video).where(Video.status == VideoStatus.READY, Video.is_published.is_(True))
+127     for field, value in filters.model_dump(exclude_none=True).items():
+128         query = query.where(getattr(Video, field) == value)
+129     result = await session.scalars(query.order_by(Video.created_at.desc()))
+130     return result.all()
+131
+132
+133 async def get_public_video(session: AsyncSession, video_id: int) -> Video:
+134     video = await get_video(session, video_id)
+135     if video.status != VideoStatus.READY or not video.is_published:
+136         raise VideoNotFoundError
+137     return video
+138
+139
+140 async def _sync_with_provider(video: Video, provider: VideoProvider) -> None:
+141     state = await provider.get_state(video.provider_upload_id, video.provider_video_id)
+142     video.status = state.status
+143     if state.video_id is not None:
+144         video.provider_video_id = state.video_id
+145     if state.playback_id is not None:
+146         video.playback_id = state.playback_id
+147     if state.duration_seconds is not None:
+148         video.duration_seconds = state.duration_seconds
+149     if state.thumbnail_url is not None:
+150         video.thumbnail_url = state.thumbnail_url
+151
+152
+153 def _ensure_same_provider(video: Video, provider: VideoProvider) -> None:
+154     if video.provider != provider.name:
+155         raise ProviderMismatchError
+156
+157
+158 async def _ensure_catalog_items_exist(session: AsyncSession, values: Mapping[str, object]) -> None:
+159     for kind, field in CATALOG_FIELDS.items():
+160         if field in values and await session.get(MODELS[kind], values[field]) is None:
+161             raise CatalogItemMissingError(field)
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1-2 | Trae `logging` y dos tipos: `Mapping` ("algo parecido a un diccionario") y `Sequence` ("una lista que solo se lee"). |
+| 4-5 | Trae `select` (para hacer consultas) y el tipo de la sesión. |
+| 7-8 | **Reutiliza** el catálogo: `CatalogKind` (los 4 tipos) y `MODELS` (qué modelo corresponde a cada tipo), del paso 3. |
+| 9-11 | Trae el modelo `Video`, las piezas de la plataforma y los schemas. |
+| 13 | El logger de este archivo (`vimeo_backend.videos.service`). |
+| 15-20 | Qué columna del vídeo corresponde a cada tipo de catálogo. |
+| 21 | Los estados finales: `ready` y `error`. |
+| 24-35 | Los errores propios del servicio. `CatalogItemMissingError` guarda qué campo falla (`field`), para que el router pueda decir `artist_id does not exist`. |
+| 38 | `create_video` devuelve dos cosas: el vídeo y el enlace de subida. |
+| 39 | Comprueba **primero** que existen el artista, el estilo, el tipo de clase y el branding. Así no se pide una subida a Mux con datos que luego no se podrían guardar. |
+| 40 | Pide a la plataforma una subida. Si falla, salta `VideoProviderError` y no se guarda nada. |
+| 41-47 | Crea el vídeo. `**data.model_dump()` copia todos los datos recibidos (título, descripción, catálogo, tamaño, publicado); el resto lo pone el backend: la plataforma, los identificadores y el estado `uploading`. |
+| 48-50 | Lo añade, lo guarda y lo vuelve a leer para tener lo que pone la base de datos (`id`, `created_at`…). |
+| 51 | Devuelve el vídeo y el enlace. |
+| 54-56 | `refresh_status`: busca el vídeo y comprueba que es de esta plataforma. |
+| 57-58 | Si ya está en un estado final, lo devuelve sin preguntar a Mux. |
+| 60-63 | Si no, pregunta a la plataforma, guarda los cambios y vuelve a leer el vídeo (`updated_at` lo pone la base de datos). |
+| 66-70 | `get_video`: busca por `id`. Si no existe, `VideoNotFoundError`. |
+| 73-75 | `list_admin_videos`: lee todos los vídeos, del más nuevo al más antiguo. |
+| 77 | Una lista para apuntar los vídeos que se actualizan. |
+| 78-79 | Solo se pregunta a la plataforma por los vídeos que son suyos y que aún no han terminado. |
+| 80-85 | Si la plataforma falla con un vídeo, se escribe un aviso en la consola y **se sigue con los demás**: la lista se devuelve igualmente, con el último estado conocido de ese vídeo. Si no falla, se apunta como actualizado. |
+| 86-89 | Si se actualizó alguno, se guarda todo de una vez y se vuelven a leer. |
+| 90 | Devuelve todos los vídeos. Esta es la **opción B** (ver 8.18). |
+| 93-95 | `update_video`: busca el vídeo. `exclude_unset=True` deja solo los campos que venían en el JSON. |
+| 96 | Si se cambia algún elemento del catálogo, comprueba que existe. |
+| 98-101 | Si llega un título nuevo, distinto del actual, y el vídeo ya existe en la plataforma: comprueba que es de esta plataforma y cambia el título **primero en Mux**. Si Mux falla, salta el error antes de tocar la base de datos, así las dos siguen coincidiendo. |
+| 103-104 | Aplica los cambios al vídeo, campo a campo (`setattr` cambia un dato por su nombre). |
+| 105-107 | Guarda, vuelve a leer y devuelve. |
+| 110-112 | `delete_video`: busca el vídeo y comprueba que es de esta plataforma. |
+| 114-117 | Si aún no se sabe el identificador del vídeo en Mux pero sí el de la subida, pregunta a Mux: puede que ya haya creado el vídeo y el backend todavía no se haya enterado. |
+| 118-119 | Si hay vídeo en Mux, lo borra. |
+| 121-122 | Borra el vídeo de la base de datos. Si Mux falló antes, no se llega aquí: el vídeo se queda y se puede volver a intentar. |
+| 125-126 | `list_public_videos`: solo vídeos listos y publicados. `.is_(True)` es la forma de SQLAlchemy de escribir `is true` en SQL. |
+| 127-128 | `exclude_none=True` deja solo los filtros que se han enviado. Por cada uno, añade una condición. `getattr(Video, field)` es la columna con ese nombre. |
+| 129-130 | Ordena del más nuevo al más antiguo y devuelve. |
+| 133-137 | `get_public_video`: si el vídeo existe pero no está listo o no está publicado, responde **igual que si no existiera** (404). Así el público no sabe que hay vídeos ocultos. |
+| 140-141 | `_sync_with_provider`: pregunta a la plataforma con los identificadores guardados. |
+| 142 | Copia el estado. |
+| 143-150 | Copia el resto de datos **solo si han llegado**. Así no se borra un dato que ya se tenía con un `None`. |
+| 153-155 | `_ensure_same_provider`: si el vídeo es de otra plataforma, `ProviderMismatchError` (el router responde 409). |
+| 158-161 | `_ensure_catalog_items_exist`: por cada tipo de catálogo, si su campo viene en los datos y no existe una fila con ese `id`, lanza el error con el nombre del campo. Sirve para crear (vienen los 4) y para editar (solo los que se cambien). |
+
+> Si se cambia el título de un vídeo que aún se está subiendo (sin identificador en Mux), solo cambia en la base de datos. El vídeo que cree Mux después llevará en su panel el título original. No afecta a la web, que usa el título de la base de datos.
+
+---
+
+### 8.15 `src/vimeo_backend/videos/router.py` (capa 1, NUEVO)
+
+Sigue el mismo patrón que el router del catálogo (7.8): recibe la petición, llama al servicio y convierte cada error del servicio en un código HTTP.
+
+```python
+1   import logging
+2   from typing import Annotated
+3
+4   from fastapi import APIRouter, HTTPException, Query, status
+5
+6   from vimeo_backend.db.session import SessionDep
+7   from vimeo_backend.videos import service
+8   from vimeo_backend.videos.providers.base import VideoProviderError
+9   from vimeo_backend.videos.providers.factory import VideoProviderDep
+10  from vimeo_backend.videos.schemas import (
+11      PublicVideoOut,
+12      VideoCreateIn,
+13      VideoFilters,
+14      VideoOut,
+15      VideoUpdateIn,
+16      VideoUploadOut,
+17  )
+18
+19  logger = logging.getLogger(__name__)
+20
+21  public_router = APIRouter(prefix="/videos", tags=["Videos"])
+22  admin_router = APIRouter(prefix="/admin/videos", tags=["Admin Videos"])
+23
+24  PROVIDER_UNAVAILABLE = "Video platform is not available"
+25  VIDEO_NOT_FOUND = "Video not found"
+26  PROVIDER_MISMATCH = "Video belongs to another platform"
+27
+28
+29  def _provider_unavailable(error: VideoProviderError) -> HTTPException:
+30      logger.warning("Video platform failed: %s (cause: %r)", error, error.__cause__)
+31      return HTTPException(status.HTTP_502_BAD_GATEWAY, PROVIDER_UNAVAILABLE)
+32
+33
+34  @public_router.get("")
+35  async def list_videos(filters: Annotated[VideoFilters, Query()], session: SessionDep) -> list[PublicVideoOut]:
+36      videos = await service.list_public_videos(session, filters)
+37      return [PublicVideoOut.model_validate(video) for video in videos]
+38
+39
+40  @public_router.get("/{video_id}")
+41  async def get_video(video_id: int, session: SessionDep) -> PublicVideoOut:
+42      try:
+43          video = await service.get_public_video(session, video_id)
+44      except service.VideoNotFoundError:
+45          raise HTTPException(status.HTTP_404_NOT_FOUND, VIDEO_NOT_FOUND) from None
+46      return PublicVideoOut.model_validate(video)
+47
+48
+49  @admin_router.get("")
+50  async def list_admin_videos(session: SessionDep, provider: VideoProviderDep) -> list[VideoOut]:
+51      videos = await service.list_admin_videos(session, provider)
+52      return [VideoOut.model_validate(video) for video in videos]
+53
+54
+55  @admin_router.get("/{video_id}")
+56  async def get_admin_video(video_id: int, session: SessionDep) -> VideoOut:
+57      try:
+58          video = await service.get_video(session, video_id)
+59      except service.VideoNotFoundError:
+60          raise HTTPException(status.HTTP_404_NOT_FOUND, VIDEO_NOT_FOUND) from None
+61      return VideoOut.model_validate(video)
+62
+63
+64  @admin_router.post("", status_code=status.HTTP_201_CREATED)
+65  async def create_video(payload: VideoCreateIn, session: SessionDep, provider: VideoProviderDep) -> VideoUploadOut:
+66      try:
+67          video, upload_url = await service.create_video(session, provider, payload)
+68      except service.CatalogItemMissingError as error:
+69          raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{error.field} does not exist") from None
+70      except VideoProviderError as error:
+71          raise _provider_unavailable(error) from None
+72      return VideoUploadOut(video=VideoOut.model_validate(video), upload_url=upload_url)
+73
+74
+75  @admin_router.post("/{video_id}/refresh-status")
+76  async def refresh_video_status(video_id: int, session: SessionDep, provider: VideoProviderDep) -> VideoOut:
+77      try:
+78          video = await service.refresh_status(session, provider, video_id)
+79      except service.VideoNotFoundError:
+80          raise HTTPException(status.HTTP_404_NOT_FOUND, VIDEO_NOT_FOUND) from None
+81      except service.ProviderMismatchError:
+82          raise HTTPException(status.HTTP_409_CONFLICT, PROVIDER_MISMATCH) from None
+83      except VideoProviderError as error:
+84          raise _provider_unavailable(error) from None
+85      return VideoOut.model_validate(video)
+86
+87
+88  @admin_router.patch("/{video_id}")
+89  async def update_video(
+90      video_id: int, payload: VideoUpdateIn, session: SessionDep, provider: VideoProviderDep
+91  ) -> VideoOut:
+92      try:
+93          video = await service.update_video(session, provider, video_id, payload)
+94      except service.VideoNotFoundError:
+95          raise HTTPException(status.HTTP_404_NOT_FOUND, VIDEO_NOT_FOUND) from None
+96      except service.CatalogItemMissingError as error:
+97          raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{error.field} does not exist") from None
+98      except service.ProviderMismatchError:
+99          raise HTTPException(status.HTTP_409_CONFLICT, PROVIDER_MISMATCH) from None
+100     except VideoProviderError as error:
+101         raise _provider_unavailable(error) from None
+102     return VideoOut.model_validate(video)
+103
+104
+105 @admin_router.delete("/{video_id}", status_code=status.HTTP_204_NO_CONTENT)
+106 async def delete_video(video_id: int, session: SessionDep, provider: VideoProviderDep) -> None:
+107     try:
+108         await service.delete_video(session, provider, video_id)
+109     except service.VideoNotFoundError:
+110         raise HTTPException(status.HTTP_404_NOT_FOUND, VIDEO_NOT_FOUND) from None
+111     except service.ProviderMismatchError:
+112         raise HTTPException(status.HTTP_409_CONFLICT, PROVIDER_MISMATCH) from None
+113     except VideoProviderError as error:
+114         raise _provider_unavailable(error) from None
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1-2 | Trae `logging` y `Annotated`. |
+| 4 | Trae de FastAPI: `APIRouter` (grupo de rutas), `HTTPException` (responder con un error), `Query` (leer datos de la dirección) y `status` (los códigos con nombre, como `HTTP_404_NOT_FOUND`). |
+| 6 | El atajo para pedir una sesión de base de datos. |
+| 7 | Trae el **módulo** del servicio entero. Las llamadas se escriben `service.create_video(...)`, así se ve claramente qué viene de la capa 4. |
+| 8-9 | El error de la plataforma y el atajo para pedir la plataforma. |
+| 10-17 | Los schemas de entrada y de salida. |
+| 19 | El logger de este archivo (`vimeo_backend.videos.router`). |
+| 21-22 | Dos grupos de rutas: el público (`/videos`) y el de administración (`/admin/videos`). `tags` los agrupa en la documentación de `/docs`. |
+| 24-26 | Los mensajes de error, escritos una sola vez y usados en varias rutas. |
+| 29-31 | `_provider_unavailable`: escribe en la consola el detalle del fallo (el mensaje y su causa; `%r` muestra también el tipo de la causa) como aviso (`WARNING`), y prepara un 502 con un mensaje corto para el navegador. **Devuelve** el error en vez de lanzarlo, para que en cada ruta se lea `raise _provider_unavailable(error)`: así queda claro que la ruta termina ahí. |
+| 34-35 | `GET /videos`. `Annotated[VideoFilters, Query()]` le dice a FastAPI que lea los 4 filtros de la dirección y los junte en un solo objeto. |
+| 36-37 | Pide la lista al servicio y convierte cada vídeo en su forma pública. |
+| 40-46 | `GET /videos/{video_id}`: si el servicio dice que no existe, 404. |
+| 49-52 | `GET /admin/videos`: necesita la plataforma porque actualiza los vídeos pendientes. |
+| 55-61 | `GET /admin/videos/{video_id}`: no necesita la plataforma porque no pregunta a Mux. |
+| 64 | `POST /admin/videos` responde 201 ("creado"). |
+| 65-67 | Recibe los datos, la sesión y la plataforma, y llama al servicio. |
+| 68-69 | Elemento del catálogo que no existe → 422 con el campo, por ejemplo `artist_id does not exist`. |
+| 70-71 | La plataforma falla → se escribe en la consola y se responde 502. |
+| 72 | Responde con el vídeo y el enlace de subida. |
+| 75-85 | `POST /admin/videos/{video_id}/refresh-status`: 404 si no existe, 409 si es de otra plataforma, 502 si la plataforma falla. |
+| 88-102 | `PATCH /admin/videos/{video_id}`: los mismos errores, más el 422 del catálogo. |
+| 105-114 | `DELETE /admin/videos/{video_id}`: responde 204 ("hecho, sin contenido"), por eso no devuelve nada. |
+| — | `from None` en cada `raise`: el error del servicio ya se ha convertido (y, si es de la plataforma, ya se ha escrito en la consola), así que se oculta para que no aparezca dos veces. |
+
+---
+
+### 8.16 Cambios en `src/vimeo_backend/main.py`
+
+```python
+1  from collections.abc import AsyncGenerator
+2  from contextlib import asynccontextmanager
+3
+4  from fastapi import FastAPI
+5  from sqlalchemy import text
+6  from sqlalchemy.ext.asyncio import async_sessionmaker
+7
+8  from vimeo_backend.catalog.router import admin_router as catalog_admin_router
+9  from vimeo_backend.catalog.router import public_router as catalog_public_router
+10 from vimeo_backend.core.config import get_settings
+11 from vimeo_backend.core.logging_config import configure_logging
+12 from vimeo_backend.db.session import SessionDep, create_engine
+13 from vimeo_backend.videos.providers.factory import open_video_provider
+14 from vimeo_backend.videos.router import admin_router as videos_admin_router
+15 from vimeo_backend.videos.router import public_router as videos_public_router
+16
+17
+18 @asynccontextmanager
+19 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+20     settings = get_settings()
+21     configure_logging(settings.log_level)
+22     engine = create_engine(settings)
+23     app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
+24     async with open_video_provider(settings) as video_provider:
+25         app.state.video_provider = video_provider
+26         yield
+27     await engine.dispose()
+28
+29
+30 app = FastAPI(title="Vimeo Backend", lifespan=lifespan)
+31
+32 app.include_router(catalog_public_router)
+33 app.include_router(catalog_admin_router)
+34 app.include_router(videos_public_router)
+35 app.include_router(videos_admin_router)
+36
+37
+38 @app.get("/health")
+39 async def health() -> dict[str, str]:
+40     return {"status": "ok"}
+41
+42
+43 @app.get("/health/db")
+44 async def health_db(session: SessionDep) -> dict[str, str]:
+45     await session.execute(text("select 1"))
+46     return {"status": "ok"}
+```
+
+Solo se explican las líneas que cambian respecto a 5.8 y 7.10.
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 11 | Trae `configure_logging` (8.8). |
+| 13 | Trae `open_video_provider` (8.12). |
+| 14-15 | Traen los dos grupos de rutas de vídeos con nombres distintos de los del catálogo. |
+| 20 | Lee la configuración una vez y la guarda, porque ahora se usa en tres sitios. |
+| 21 | Prepara los mensajes de consola **lo primero**, para que cualquier mensaje del arranque ya salga con el formato correcto. |
+| 22 | Crea el engine con esa configuración. |
+| 24 | Abre la plataforma de vídeo. Si faltan las claves de Mux, aquí salta el error y la API no arranca. |
+| 25 | La guarda en `app.state` para que `get_video_provider` la encuentre (igual que la fábrica de sesiones). |
+| 26 | El `yield` está **dentro** del `async with`: la plataforma está abierta mientras la aplicación funciona. Al apagar, se sale del bloque y se cierran sus conexiones. |
+| 27 | Después, se cierran las conexiones con la base de datos, como antes. |
+| 34-35 | Registran las rutas de vídeos. |
+
+### 8.17 Tests
+
+En total hay **92 tests**: los 14 de antes del paso 5 más **78 nuevos**. Ninguno se conecta a Supabase ni a Mux: cada archivo sustituye por una pieza falsa justo lo que hay alrededor de lo que prueba.
+
+| Archivo | Qué prueba | Qué se sustituye | Tests |
+|---|---|---|---|
+| `conftest.py` | Nada: prepara piezas para los demás | — | — |
+| `test_config.py` | La configuración (8.7) | Nada | 5 (2 de antes + 3 nuevos) |
+| `test_logging_config.py` | Los mensajes en la consola (8.8) | Las funciones de `logging` | 1 |
+| `test_video_provider_factory.py` | La fábrica (8.12) | Nada (crearla no se conecta a Mux) | 4 |
+| `test_mux_provider.py` | El adaptador de Mux (8.11) | La conexión a internet | 14 |
+| `test_video_service.py` | El servicio, capa 4 (8.14) | La base de datos y la plataforma | 24 |
+| `test_videos.py` | Las rutas, capa 1 (8.15) | El servicio | 32 |
+
+Los 92 salen de sumar estos 80 con los 11 de `test_catalog.py` y el de `test_health.py`, que no cambian.
+
+**Tres herramientas nuevas**
+
+- **Tests asíncronos (`pytest.mark.anyio`)**: el servicio y el adaptador de Mux son funciones `async`, y un test normal no puede esperarlas. `anyio` es una librería que ya llega instalada con FastAPI y trae un complemento para pytest: marcando el test, pytest lo ejecuta como función `async`. Los tests de rutas no lo necesitan, porque el `TestClient` se encarga solo.
+- **`caplog`**: una fixture que trae pytest. Recoge los mensajes de `logging` que se escriben durante el test, para comprobar que se avisó de un fallo y con qué texto.
+- **`httpx.MockTransport`**: una "red falsa". El adaptador de Mux cree que habla con internet, pero cada petición llega a una función nuestra que devuelve la respuesta que hayamos preparado.
+
+#### `tests/conftest.py` (CAMBIA)
+
+```python
+1  from collections.abc import Iterator
+2
+3  import pytest
+4  from fastapi.testclient import TestClient
+5
+6  from vimeo_backend.db.session import get_session
+7  from vimeo_backend.main import app
+8  from vimeo_backend.videos.providers.factory import get_video_provider
+9
+10
+11 @pytest.fixture
+12 def client() -> Iterator[TestClient]:
+13     app.dependency_overrides[get_session] = lambda: None
+14     app.dependency_overrides[get_video_provider] = lambda: None
+15     yield TestClient(app)
+16     app.dependency_overrides.clear()
+17
+18
+19 @pytest.fixture
+20 def anyio_backend() -> str:
+21     return "asyncio"
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1-7 | Igual que en el paso 3 (ver 7.11). |
+| 8 | **Nuevo:** trae `get_video_provider`, la función que entrega la plataforma a las rutas (ver 8.12). |
+| 14 | **Nuevo:** igual que con la sesión (línea 13), le dice a FastAPI "cuando una ruta pida la plataforma, dale `None`". Los tests de rutas sustituyen el servicio por funciones falsas, así que la plataforma nunca se llega a usar. Sin esta línea, FastAPI buscaría `app.state.video_provider`, que solo existe si la aplicación arranca de verdad, y daría error. |
+| 15-16 | Igual que antes. `clear()` deshace las dos sustituciones. |
+| 19-21 | **Nueva fixture `anyio_backend`:** los tests marcados con `anyio` piden esta pieza para saber con qué motor ejecutarse. Por defecto, `anyio` ejecuta cada test una vez **por cada motor que encuentre instalado**. Hoy solo está `asyncio` (el que trae Python y usa FastAPI), pero si algún día se instalara otro, como `trio`, cada test se ejecutaría dos veces. Devolver `"asyncio"` fija el motor y evita esa sorpresa. |
+
+#### `tests/test_config.py` (CAMBIA)
+
+```python
+1  import pytest
+2  from pydantic import ValidationError
+3
+4  from vimeo_backend.core.config import Settings
+5
+6
+7  def test_async_database_url_uses_asyncpg_driver() -> None:
+8      settings = Settings(database_url="postgresql://user:pass@host:5432/db")
+9
+10     assert settings.async_database_url == "postgresql+asyncpg://user:pass@host:5432/db"
+11
+12
+13 def test_async_database_url_accepts_postgres_scheme() -> None:
+14     settings = Settings(database_url="postgres://user:pass@host:5432/db")
+15
+16     assert settings.async_database_url == "postgresql+asyncpg://user:pass@host:5432/db"
+17
+18
+19 def test_unknown_video_provider_is_rejected() -> None:
+20     with pytest.raises(ValidationError):
+21         Settings(database_url="postgresql://user:pass@host:5432/db", video_provider="youtube")
+22
+23
+24 def test_log_level_defaults_to_info() -> None:
+25     settings = Settings(_env_file=None, database_url="postgresql://user:pass@host:5432/db")
+26
+27     assert settings.log_level == "INFO"
+28
+29
+30 def test_unknown_log_level_is_rejected() -> None:
+31     with pytest.raises(ValidationError):
+32         Settings(database_url="postgresql://user:pass@host:5432/db", log_level="LOUD")
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1 | **Nuevo:** trae pytest, para usar `pytest.raises`. |
+| 2 | **Nuevo:** trae `ValidationError`, el error que lanza Pydantic cuando un valor no es válido. |
+| 7-16 | Los dos tests del paso 2 (ver 5.9). |
+| 19 | Test: una plataforma desconocida tiene que rechazarse. |
+| 20 | `with pytest.raises(ValidationError):` significa "lo que va dentro **tiene que** lanzar este error". Si no lo lanza, el test falla. |
+| 21 | Crea una configuración con `video_provider="youtube"`. Como el campo solo admite `mux` (ver 8.7), Pydantic lanza el error. |
+| 24 | Test: si no se indica `log_level`, vale `INFO`. |
+| 25 | `_env_file=None` hace que esta configuración **no lea el `.env`**. Sin esto, si en tu `.env` pusieras `LOG_LEVEL=DEBUG`, el test fallaría aunque el código estuviera bien. |
+| 27 | Comprueba el valor por defecto. |
+| 30-32 | Un nivel que no existe (`"LOUD"`) tiene que rechazarse. |
+
+> `_env_file=None` evita el `.env`, pero no las variables de la terminal. Si tienes puesto `$env:LOG_LEVEL` en esa terminal, el test de la línea 24 falla. Se quita con `Remove-Item Env:LOG_LEVEL`.
+
+#### `tests/test_logging_config.py` (NUEVO)
+
+```python
+1  import logging
+2
+3  import pytest
+4
+5  from vimeo_backend.core import logging_config
+6
+7
+8  def test_configure_logging_sets_format_and_app_level(monkeypatch: pytest.MonkeyPatch) -> None:
+9      basic_config_calls: list[dict[str, object]] = []
+10     levels: list[str] = []
+11     monkeypatch.setattr(logging, "basicConfig", lambda **kwargs: basic_config_calls.append(kwargs))
+12     monkeypatch.setattr(logging.getLogger(logging_config.APP_LOGGER), "setLevel", levels.append)
+13
+14     logging_config.configure_logging("DEBUG")
+15
+16     assert basic_config_calls == [{"format": logging_config.LOG_FORMAT}]
+17     assert levels == ["DEBUG"]
+18     assert logging_config.__name__.startswith(logging_config.APP_LOGGER + ".")
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1 | Trae `logging`, para poder sustituir sus funciones. |
+| 3 | Trae pytest. |
+| 5 | Trae el **archivo** `logging_config` entero (no solo la función), para usar también sus constantes `APP_LOGGER` y `LOG_FORMAT`. |
+| 8 | El test pide `monkeypatch`, que sirve para sustituir funciones durante el test (ver 7.11). |
+| 9-10 | Dos listas vacías donde se apuntarán las llamadas: qué se pasó a `basicConfig` y qué nivel se puso. |
+| 11 | Sustituye `logging.basicConfig` por una función de una línea que solo apunta lo que recibe. Así el test no cambia de verdad la configuración de mensajes de pytest. `**kwargs` recoge los argumentos con nombre, por ejemplo `format=...`. |
+| 12 | Sustituye `setLevel`, pero **solo en el logger de la aplicación**: lo que se le pase se añade a la lista `levels`. Si el código pusiera el nivel en otro logger, la lista se quedaría vacía y el test fallaría. |
+| 14 | Llama a la función que se prueba, con el nivel `DEBUG`. |
+| 16 | Comprueba que `basicConfig` se llamó una sola vez y solo con el formato. |
+| 17 | Comprueba que el logger de la aplicación recibió el nivel `DEBUG`. |
+| 18 | `logging_config.__name__` es el nombre con el que se importa el archivo: `vimeo_backend.core.logging_config`. Comprueba que empieza por `APP_LOGGER` más un punto. Si algún día se cambia el nombre del paquete y no el de `APP_LOGGER`, los mensajes de los archivos dejarían de colgar de él (ver 8.8) y este test avisaría. |
+
+#### `tests/test_video_provider_factory.py` (NUEVO)
+
+```python
+1  import pytest
+2
+3  from vimeo_backend.core.config import Settings
+4  from vimeo_backend.videos.providers.factory import open_video_provider
+5  from vimeo_backend.videos.providers.mux import MuxProvider
+6
+7  pytestmark = pytest.mark.anyio
+8
+9  DATABASE_URL = "postgresql://user:pass@host:5432/db"
+10
+11
+12 async def test_open_video_provider_creates_mux_provider() -> None:
+13     settings = Settings(database_url=DATABASE_URL, mux_token_id="id", mux_token_secret="secret")
+14
+15     async with open_video_provider(settings) as provider:
+16         assert isinstance(provider, MuxProvider)
+17         assert provider.name == "mux"
+18
+19
+20 @pytest.mark.parametrize(("token_id", "token_secret"), [(None, "secret"), ("id", None), ("", "")])
+21 async def test_open_video_provider_requires_mux_tokens(token_id: str | None, token_secret: str | None) -> None:
+22     settings = Settings(database_url=DATABASE_URL, mux_token_id=token_id, mux_token_secret=token_secret)
+23
+24     with pytest.raises(RuntimeError, match="MUX_TOKEN_ID"):
+25         async with open_video_provider(settings):
+26             pass
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1-5 | Traen pytest, la configuración, la fábrica y la clase `MuxProvider`. |
+| 7 | `pytestmark` es un nombre especial: la marca que se le asigna se aplica a **todos los tests del archivo**. Con `pytest.mark.anyio`, todos se ejecutan como funciones `async`. |
+| 9 | Una dirección de base de datos inventada, para no repetirla. La configuración la exige, aunque aquí no se usa. |
+| 12 | Test: con las dos claves, la fábrica crea el adaptador de Mux. Es `async def` porque la fábrica es asíncrona. |
+| 13 | Configuración con claves inventadas. |
+| 15 | Abre la fábrica igual que hace `main.py` al arrancar (ver 8.16). Crear el navegador de httpx **no hace ninguna petición**, así que no hace falta internet. |
+| 16-17 | Comprueba que lo que entrega es un `MuxProvider` y que se llama `"mux"`, el valor que se guardará en la columna `provider`. |
+| 20 | Se ejecuta 3 veces: sin `token_id`, sin `token_secret`, y con los dos vacíos (`""`). El tercer caso comprueba que un `MUX_TOKEN_ID=` sin valor en el `.env` también cuenta como "falta". |
+| 21-22 | El test recibe los dos valores de la fila y crea la configuración con ellos. Los valores que se pasan así tienen prioridad sobre el `.env`, por eso el test no depende de tus claves reales. |
+| 24 | Exige un `RuntimeError` cuyo mensaje contenga `MUX_TOKEN_ID`. `match` busca ese texto dentro del mensaje. |
+| 25-26 | Intenta abrir la fábrica. `pass` significa "no hacer nada": no se llega a esa línea, porque el error salta antes. |
+
+#### `tests/test_mux_provider.py` (NUEVO)
+
+```python
+1   import json
+2
+3   import httpx
+4   import pytest
+5
+6   from vimeo_backend.videos.providers.base import ProviderVideoState, VideoProviderError, VideoStatus
+7   from vimeo_backend.videos.providers.mux import MuxProvider
+8
+9   pytestmark = pytest.mark.anyio
+10
+11  Responses = dict[tuple[str, str], httpx.Response]
+12
+13
+14  def make_provider(responses: Responses, sent: list[httpx.Request], test_mode: bool = False) -> MuxProvider:
+15      def handler(request: httpx.Request) -> httpx.Response:
+16          sent.append(request)
+17          return responses[(request.method, request.url.path)]
+18
+19      client = httpx.AsyncClient(base_url="https://api.mux.com", transport=httpx.MockTransport(handler))
+20      return MuxProvider(client, cors_origin="http://localhost:5173", test_mode=test_mode)
+21
+22
+23  async def test_create_upload_sends_settings_and_returns_upload() -> None:
+24      sent: list[httpx.Request] = []
+25      responses = {
+26          ("POST", "/video/v1/uploads"): httpx.Response(
+27              201, json={"data": {"id": "up1", "url": "https://storage.example/up1", "status": "waiting"}}
+28          )
+29      }
+30      provider = make_provider(responses, sent, test_mode=True)
+31
+32      prepared = await provider.create_upload("Bachata combo", size_bytes=1000)
+33
+34      assert prepared.upload_url == "https://storage.example/up1"
+35      assert prepared.upload_id == "up1"
+36      assert prepared.video_id is None
+37      assert json.loads(sent[0].content) == {
+38          "cors_origin": "http://localhost:5173",
+39          "test": True,
+40          "new_asset_settings": {"playback_policies": ["public"], "meta": {"title": "Bachata combo"}},
+41      }
+42
+43
+44  async def test_get_state_while_upload_is_waiting() -> None:
+45      sent: list[httpx.Request] = []
+46      responses = {("GET", "/video/v1/uploads/up1"): httpx.Response(200, json={"data": {"status": "waiting"}})}
+47      provider = make_provider(responses, sent)
+48
+49      state = await provider.get_state(upload_id="up1", video_id=None)
+50
+51      assert state == ProviderVideoState(status=VideoStatus.UPLOADING)
+52      assert len(sent) == 1
+53
+54
+55  @pytest.mark.parametrize("upload_status", ["errored", "cancelled", "timed_out"])
+56  async def test_get_state_when_upload_failed(upload_status: str) -> None:
+57      responses = {("GET", "/video/v1/uploads/up1"): httpx.Response(200, json={"data": {"status": upload_status}})}
+58      provider = make_provider(responses, [])
+59
+60      state = await provider.get_state(upload_id="up1", video_id=None)
+61
+62      assert state == ProviderVideoState(status=VideoStatus.ERROR)
+63
+64
+65  async def test_get_state_follows_upload_to_asset() -> None:
+66      responses = {
+67          ("GET", "/video/v1/uploads/up1"): httpx.Response(
+68              200, json={"data": {"status": "asset_created", "asset_id": "as1"}}
+69          ),
+70          ("GET", "/video/v1/assets/as1"): httpx.Response(200, json={"data": {"id": "as1", "status": "preparing"}}),
+71      }
+72      provider = make_provider(responses, [])
+73
+74      state = await provider.get_state(upload_id="up1", video_id=None)
+75
+76      assert state == ProviderVideoState(status=VideoStatus.PROCESSING, video_id="as1")
+77
+78
+79  async def test_get_state_when_asset_is_ready() -> None:
+80      asset = {"id": "as1", "status": "ready", "duration": 125.4, "playback_ids": [{"id": "pb1", "policy": "public"}]}
+81      responses = {("GET", "/video/v1/assets/as1"): httpx.Response(200, json={"data": asset})}
+82      provider = make_provider(responses, [])
+83
+84      state = await provider.get_state(upload_id="up1", video_id="as1")
+85
+86      assert state == ProviderVideoState(
+87          status=VideoStatus.READY,
+88          video_id="as1",
+89          playback_id="pb1",
+90          duration_seconds=125,
+91          thumbnail_url="https://image.mux.com/pb1/thumbnail.jpg",
+92      )
+93
+94
+95  async def test_get_state_when_asset_errored() -> None:
+96      responses = {
+97          ("GET", "/video/v1/assets/as1"): httpx.Response(200, json={"data": {"id": "as1", "status": "errored"}})
+98      }
+99      provider = make_provider(responses, [])
+100
+101     state = await provider.get_state(upload_id=None, video_id="as1")
+102
+103     assert state == ProviderVideoState(status=VideoStatus.ERROR, video_id="as1")
+104
+105
+106 async def test_get_state_without_ids_raises() -> None:
+107     provider = make_provider({}, [])
+108
+109     with pytest.raises(VideoProviderError):
+110         await provider.get_state(upload_id=None, video_id=None)
+111
+112
+113 async def test_update_title_patches_asset_meta() -> None:
+114     sent: list[httpx.Request] = []
+115     responses = {("PATCH", "/video/v1/assets/as1"): httpx.Response(200, json={"data": {"id": "as1"}})}
+116     provider = make_provider(responses, sent)
+117
+118     await provider.update_title("as1", "New title")
+119
+120     assert json.loads(sent[0].content) == {"meta": {"title": "New title"}}
+121
+122
+123 @pytest.mark.parametrize("status_code", [204, 404])
+124 async def test_delete_accepts_deleted_or_missing_asset(status_code: int) -> None:
+125     sent: list[httpx.Request] = []
+126     responses = {("DELETE", "/video/v1/assets/as1"): httpx.Response(status_code)}
+127     provider = make_provider(responses, sent)
+128
+129     await provider.delete("as1")
+130
+131     assert len(sent) == 1
+132
+133
+134 async def test_mux_error_response_raises_provider_error() -> None:
+135     responses = {("GET", "/video/v1/assets/as1"): httpx.Response(500)}
+136     provider = make_provider(responses, [])
+137
+138     with pytest.raises(VideoProviderError):
+139         await provider.get_state(upload_id=None, video_id="as1")
+140
+141
+142 async def test_network_error_raises_provider_error() -> None:
+143     def handler(request: httpx.Request) -> httpx.Response:
+144         raise httpx.ConnectError("Mux is unreachable", request=request)
+145
+146     client = httpx.AsyncClient(base_url="https://api.mux.com", transport=httpx.MockTransport(handler))
+147     provider = MuxProvider(client, cors_origin="*")
+148
+149     with pytest.raises(VideoProviderError):
+150         await provider.delete("as1")
+```
+
+**Cómo funciona la red falsa (líneas 11-20)**
+
+Cada test prepara un diccionario con las respuestas que daría Mux: la clave es el método y la dirección (`("GET", "/video/v1/uploads/up1")`) y el valor, la respuesta. Si el adaptador pide algo que no está en el diccionario, el test falla con `KeyError`. Así cada test comprueba también **qué direcciones de Mux se piden**, y no solo el resultado.
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1 | Trae `json`, para leer el contenido que el adaptador envía a Mux. |
+| 3-4 | Traen httpx y pytest. |
+| 6-7 | Traen las piezas comunes (ver 8.10) y el adaptador. |
+| 9 | Todos los tests del archivo son asíncronos. |
+| 11 | `Responses` es un nombre corto para el tipo "diccionario de (método, dirección) a respuesta". |
+| 14 | `make_provider` crea un `MuxProvider` conectado a la red falsa. Recibe las respuestas preparadas, una lista `sent` donde se apuntará cada petición y, opcionalmente, el modo de prueba. |
+| 15-17 | `handler` recibe cada petición del adaptador en lugar de internet: la apunta en `sent` y devuelve la respuesta preparada para ese método y esa dirección. |
+| 19 | Un navegador de httpx con la misma dirección base que el real, pero con `transport=httpx.MockTransport(handler)`: nada sale a internet. |
+| 20 | Crea el adaptador con ese navegador. |
+| 23 | Test de `create_upload`. |
+| 24 | Lista para apuntar las peticiones. |
+| 25-29 | La respuesta que daría Mux al crear la subida: código 201 y los datos dentro de `"data"`, como hace la API real. |
+| 30 | Adaptador en modo de prueba. |
+| 32 | Pide preparar una subida. |
+| 34-36 | Comprueba el resultado: el enlace, el id de la subida y que todavía **no hay** id del vídeo (Mux lo crea cuando termina la subida). |
+| 37-41 | Comprueba el contenido exacto enviado a Mux: el origen permitido, `"test": True` (porque se creó en modo de prueba), reproducción pública y el título. Si alguien cambia lo que se envía, este test lo detecta. |
+| 44-52 | Si la subida sigue esperando (`waiting`), el estado es "subiendo". La línea 52 comprueba que se hizo **una sola** petición: todavía no hay vídeo, así que no tiene sentido preguntar por él. |
+| 55-62 | Se ejecuta 3 veces: si la subida falló, se canceló o caducó, el estado es `error`. Se pasa `[]` como `sent` porque aquí no se revisan las peticiones. |
+| 65-76 | Si la subida ya creó el vídeo (`asset_created`), el adaptador **sigue** al vídeo: lee su id (`as1`) y lo consulta. Como el vídeo aún se está preparando (`preparing`), el estado es "procesando" y ya trae el id del vídeo. Hay dos respuestas preparadas porque se hacen dos peticiones. |
+| 79-92 | Vídeo listo. Solo está preparada la respuesta del vídeo: como ya se conoce su id, el adaptador no pregunta por la subida (si lo hiciera, el test fallaría con `KeyError`). Comprueba que la duración `125.4` se redondea a `125`, que coge el `playback_id` y que la miniatura se construye con él. |
+| 95-103 | Si Mux no pudo procesar el vídeo (`errored`), el estado es `error` y se conserva su id. |
+| 106-110 | Sin id de subida ni de vídeo no hay nada que consultar: tiene que lanzar `VideoProviderError`. El diccionario vacío (`{}`) confirma que ni lo intenta. |
+| 113-120 | Cambiar el título envía un `PATCH` con `{"meta": {"title": ...}}`. |
+| 123-131 | Se ejecuta 2 veces. Borrar acepta tanto 204 ("borrado") como 404 ("ya no existía"): si alguien borró el vídeo a mano en el panel de Mux, borrarlo desde la API no tiene que fallar. |
+| 134-139 | Si Mux responde con un error (500), el adaptador lanza `VideoProviderError`. Esto es lo que el router convierte en 502. |
+| 142-150 | Si no se puede ni conectar (como cuando no hay internet), también lanza `VideoProviderError`. Aquí `handler` **lanza** un error de conexión en vez de devolver una respuesta, por eso el navegador se crea a mano en lugar de con `make_provider`. |
+
+#### `tests/test_video_service.py` (NUEVO)
+
+```python
+1   import logging
+2
+3   import pytest
+4   from sqlalchemy import Select
+5
+6   from vimeo_backend.catalog.models import Artist, Branding, ClassType, Style
+7   from vimeo_backend.videos import service
+8   from vimeo_backend.videos.models import Video
+9   from vimeo_backend.videos.providers.base import PreparedUpload, ProviderVideoState, VideoProviderError, VideoStatus
+10  from vimeo_backend.videos.schemas import VideoCreateIn, VideoFilters, VideoUpdateIn
+11
+12  pytestmark = pytest.mark.anyio
+13
+14
+15  class FakeResult:
+16      def __init__(self, rows: list[object]) -> None:
+17          self.rows = rows
+18
+19      def all(self) -> list[object]:
+20          return self.rows
+21
+22
+23  class FakeSession:
+24      def __init__(self, rows: list[object]) -> None:
+25          self.rows = {(type(row), row.id): row for row in rows}
+26          self.added: list[object] = []
+27          self.deleted: list[object] = []
+28          self.refreshed: list[object] = []
+29          self.queries: list[Select] = []
+30          self.commits = 0
+31
+32      async def get(self, model: type, key: int) -> object | None:
+33          return self.rows.get((model, key))
+34
+35      async def scalars(self, query: Select) -> FakeResult:
+36          self.queries.append(query)
+37          return FakeResult([row for row in self.rows.values() if isinstance(row, Video)])
+38
+39      def add(self, row: object) -> None:
+40          self.added.append(row)
+41
+42      async def delete(self, row: object) -> None:
+43          self.deleted.append(row)
+44
+45      async def commit(self) -> None:
+46          self.commits += 1
+47
+48      async def refresh(self, row: object) -> None:
+49          self.refreshed.append(row)
+50
+51
+52  class FakeProvider:
+53      name = "mux"
+54
+55      def __init__(self, state: ProviderVideoState | None = None, error: Exception | None = None) -> None:
+56          self.state = state
+57          self.error = error
+58          self.calls: list[tuple[object, ...]] = []
+59
+60      async def create_upload(self, title: str, size_bytes: int) -> PreparedUpload:
+61          self.calls.append(("create_upload", title, size_bytes))
+62          return PreparedUpload(upload_url="https://upload.example/up1", upload_id="up1")
+63
+64      async def get_state(self, upload_id: str | None, video_id: str | None) -> ProviderVideoState:
+65          self.calls.append(("get_state", upload_id, video_id))
+66          if self.error is not None:
+67              raise self.error
+68          assert self.state is not None
+69          return self.state
+70
+71      async def update_title(self, video_id: str, title: str) -> None:
+72          self.calls.append(("update_title", video_id, title))
+73
+74      async def delete(self, video_id: str) -> None:
+75          self.calls.append(("delete", video_id))
+76
+77
+78  def to_sql(query: Select) -> str:
+79      return str(query.compile(compile_kwargs={"literal_binds": True}))
+80
+81
+82  def catalog_rows() -> list[object]:
+83      return [Artist(id=1, name="A"), Style(id=2, name="S"), ClassType(id=3, name="C"), Branding(id=4, name="B")]
+84
+85
+86  def video_input() -> VideoCreateIn:
+87      return VideoCreateIn(
+88          title="Bachata combo", artist_id=1, style_id=2, class_type_id=3, branding_id=4, size_bytes=5000
+89      )
+90
+91
+92  def saved_video(**changes: object) -> Video:
+93      fields: dict[str, object] = {"id": 7, "provider": "mux", "provider_upload_id": "up1", "status": "uploading"}
+94      return Video(**(fields | changes))
+95
+96
+97  async def test_create_video_prepares_upload_and_saves_video() -> None:
+98      session = FakeSession(catalog_rows())
+99      provider = FakeProvider()
+100
+101     video, upload_url = await service.create_video(session, provider, video_input())
+102
+103     assert upload_url == "https://upload.example/up1"
+104     assert provider.calls == [("create_upload", "Bachata combo", 5000)]
+105     assert session.added == [video]
+106     assert session.commits == 1
+107     assert video.title == "Bachata combo"
+108     assert video.artist_id == 1
+109     assert video.size_bytes == 5000
+110     assert video.provider == "mux"
+111     assert video.provider_upload_id == "up1"
+112     assert video.provider_video_id is None
+113     assert video.status == VideoStatus.UPLOADING
+114
+115
+116 async def test_create_video_with_missing_catalog_item_does_not_call_provider() -> None:
+117     rows = [row for row in catalog_rows() if not isinstance(row, Style)]
+118     session = FakeSession(rows)
+119     provider = FakeProvider()
+120
+121     with pytest.raises(service.CatalogItemMissingError) as error:
+122         await service.create_video(session, provider, video_input())
+123
+124     assert error.value.field == "style_id"
+125     assert provider.calls == []
+126     assert session.added == []
+127
+128
+129 async def test_refresh_status_saves_provider_state() -> None:
+130     video = saved_video()
+131     session = FakeSession([video])
+132     provider = FakeProvider(
+133         ProviderVideoState(
+134             status=VideoStatus.READY,
+135             video_id="as1",
+136             playback_id="pb1",
+137             duration_seconds=125,
+138             thumbnail_url="https://image.mux.com/pb1/thumbnail.jpg",
+139         )
+140     )
+141
+142     result = await service.refresh_status(session, provider, 7)
+143
+144     assert result is video
+145     assert provider.calls == [("get_state", "up1", None)]
+146     assert video.status == VideoStatus.READY
+147     assert video.provider_video_id == "as1"
+148     assert video.playback_id == "pb1"
+149     assert video.duration_seconds == 125
+150     assert video.thumbnail_url == "https://image.mux.com/pb1/thumbnail.jpg"
+151     assert session.commits == 1
+152
+153
+154 async def test_refresh_status_keeps_known_ids_when_state_has_none() -> None:
+155     video = saved_video(provider_video_id="as1", status="processing")
+156     session = FakeSession([video])
+157     provider = FakeProvider(ProviderVideoState(status=VideoStatus.PROCESSING))
+158
+159     await service.refresh_status(session, provider, 7)
+160
+161     assert provider.calls == [("get_state", "up1", "as1")]
+162     assert video.provider_video_id == "as1"
+163     assert video.status == VideoStatus.PROCESSING
+164
+165
+166 @pytest.mark.parametrize("final_status", ["ready", "error"])
+167 async def test_refresh_status_skips_provider_for_final_status(final_status: str) -> None:
+168     video = saved_video(status=final_status)
+169     session = FakeSession([video])
+170     provider = FakeProvider()
+171
+172     result = await service.refresh_status(session, provider, 7)
+173
+174     assert result is video
+175     assert provider.calls == []
+176     assert session.commits == 0
+177
+178
+179 async def test_refresh_status_rejects_video_from_another_provider() -> None:
+180     session = FakeSession([saved_video(provider="vimeo")])
+181     provider = FakeProvider()
+182
+183     with pytest.raises(service.ProviderMismatchError):
+184         await service.refresh_status(session, provider, 7)
+185
+186     assert provider.calls == []
+187
+188
+189 async def test_refresh_status_of_missing_video_raises() -> None:
+190     with pytest.raises(service.VideoNotFoundError):
+191         await service.refresh_status(FakeSession([]), FakeProvider(), 99)
+192
+193
+194 async def test_list_admin_videos_syncs_only_pending_videos_of_current_provider() -> None:
+195     pending = saved_video(id=1)
+196     ready = saved_video(id=2, status="ready")
+197     from_vimeo = saved_video(id=3, provider="vimeo", provider_upload_id="up3")
+198     session = FakeSession([pending, ready, from_vimeo])
+199     provider = FakeProvider(ProviderVideoState(status=VideoStatus.PROCESSING, video_id="as1"))
+200
+201     videos = await service.list_admin_videos(session, provider)
+202
+203     assert videos == [pending, ready, from_vimeo]
+204     assert provider.calls == [("get_state", "up1", None)]
+205     assert pending.status == VideoStatus.PROCESSING
+206     assert pending.provider_video_id == "as1"
+207     assert session.commits == 1
+208     assert session.refreshed == [pending]
+209     assert "ORDER BY videos.created_at DESC" in to_sql(session.queries[0])
+210
+211
+212 async def test_list_admin_videos_still_lists_when_provider_fails(caplog: pytest.LogCaptureFixture) -> None:
+213     video = saved_video()
+214     session = FakeSession([video])
+215     provider = FakeProvider(error=VideoProviderError("Mux responded 500 to GET /video/v1/uploads/up1"))
+216
+217     videos = await service.list_admin_videos(session, provider)
+218
+219     assert videos == [video]
+220     assert video.status == "uploading"
+221     assert session.commits == 0
+222     assert caplog.record_tuples == [
+223         (
+224             "vimeo_backend.videos.service",
+225             logging.WARNING,
+226             "Could not sync video 7: Mux responded 500 to GET /video/v1/uploads/up1 (cause: None)",
+227         )
+228     ]
+229
+230
+231 async def test_update_video_saves_changes_and_renames_in_provider() -> None:
+232     video = saved_video(title="Old", description="Text", provider_video_id="as1")
+233     session = FakeSession([video, *catalog_rows()])
+234     provider = FakeProvider()
+235     data = VideoUpdateIn(title="New", description=None, style_id=2, is_published=False)
+236
+237     result = await service.update_video(session, provider, 7, data)
+238
+239     assert result is video
+240     assert provider.calls == [("update_title", "as1", "New")]
+241     assert video.title == "New"
+242     assert video.description is None
+243     assert video.style_id == 2
+244     assert video.is_published is False
+245     assert session.commits == 1
+246
+247
+248 @pytest.mark.parametrize(
+249     ("title", "provider_video_id"),
+250     [("Same", "as1"), ("New", None)],
+251 )
+252 async def test_update_video_skips_provider_when_not_needed(title: str, provider_video_id: str | None) -> None:
+253     video = saved_video(title="Same", provider_video_id=provider_video_id)
+254     session = FakeSession([video])
+255     provider = FakeProvider()
+256
+257     await service.update_video(session, provider, 7, VideoUpdateIn(title=title))
+258
+259     assert provider.calls == []
+260     assert video.title == title
+261     assert session.commits == 1
+262
+263
+264 async def test_update_video_with_missing_catalog_item_changes_nothing() -> None:
+265     video = saved_video(title="Old", provider_video_id="as1")
+266     session = FakeSession([video])
+267     provider = FakeProvider()
+268
+269     with pytest.raises(service.CatalogItemMissingError) as error:
+270         await service.update_video(session, provider, 7, VideoUpdateIn(title="New", artist_id=99))
+271
+272     assert error.value.field == "artist_id"
+273     assert provider.calls == []
+274     assert video.title == "Old"
+275     assert session.commits == 0
+276
+277
+278 async def test_update_video_of_missing_video_raises() -> None:
+279     with pytest.raises(service.VideoNotFoundError):
+280         await service.update_video(FakeSession([]), FakeProvider(), 99, VideoUpdateIn(title="New"))
+281
+282
+283 async def test_delete_video_removes_it_from_provider_and_database() -> None:
+284     video = saved_video(provider_video_id="as1")
+285     session = FakeSession([video])
+286     provider = FakeProvider()
+287
+288     await service.delete_video(session, provider, 7)
+289
+290     assert provider.calls == [("delete", "as1")]
+291     assert session.deleted == [video]
+292     assert session.commits == 1
+293
+294
+295 async def test_delete_video_looks_up_asset_created_from_upload() -> None:
+296     video = saved_video()
+297     session = FakeSession([video])
+298     provider = FakeProvider(ProviderVideoState(status=VideoStatus.PROCESSING, video_id="as1"))
+299
+300     await service.delete_video(session, provider, 7)
+301
+302     assert provider.calls == [("get_state", "up1", None), ("delete", "as1")]
+303     assert session.deleted == [video]
+304
+305
+306 async def test_delete_video_without_asset_only_removes_database_row() -> None:
+307     video = saved_video()
+308     session = FakeSession([video])
+309     provider = FakeProvider(ProviderVideoState(status=VideoStatus.UPLOADING))
+310
+311     await service.delete_video(session, provider, 7)
+312
+313     assert provider.calls == [("get_state", "up1", None)]
+314     assert session.deleted == [video]
+315
+316
+317 async def test_delete_video_keeps_row_when_provider_fails() -> None:
+318     video = saved_video(provider_video_id="as1")
+319     session = FakeSession([video])
+320
+321     class FailingProvider(FakeProvider):
+322         async def delete(self, video_id: str) -> None:
+323             raise VideoProviderError
+324
+325     with pytest.raises(VideoProviderError):
+326         await service.delete_video(session, FailingProvider(), 7)
+327
+328     assert session.deleted == []
+329     assert session.commits == 0
+330
+331
+332 async def test_delete_video_from_another_provider_raises() -> None:
+333     video = saved_video(provider="vimeo", provider_video_id="v1")
+334     session = FakeSession([video])
+335     provider = FakeProvider()
+336
+337     with pytest.raises(service.ProviderMismatchError):
+338         await service.delete_video(session, provider, 7)
+339
+340     assert provider.calls == []
+341     assert session.deleted == []
+342
+343
+344 async def test_list_public_videos_filters_ready_published_and_selected_ids() -> None:
+345     session = FakeSession([])
+346
+347     await service.list_public_videos(session, VideoFilters(artist_id=1, branding_id=4))
+348
+349     sql = to_sql(session.queries[0])
+350     assert "videos.status = 'ready'" in sql
+351     assert "videos.is_published IS true" in sql
+352     assert "videos.artist_id = 1" in sql
+353     assert "videos.branding_id = 4" in sql
+354     assert "style_id =" not in sql
+355     assert "ORDER BY videos.created_at DESC" in sql
+356
+357
+358 @pytest.mark.parametrize("changes", [{"status": "processing"}, {"is_published": False}])
+359 async def test_get_public_video_hides_unavailable_videos(changes: dict[str, object]) -> None:
+360     session = FakeSession([saved_video(**{"status": "ready", "is_published": True} | changes)])
+361
+362     with pytest.raises(service.VideoNotFoundError):
+363         await service.get_public_video(session, 7)
+364
+365
+366 async def test_get_public_video_returns_ready_published_video() -> None:
+367     video = saved_video(status="ready", is_published=True)
+368
+369     assert await service.get_public_video(FakeSession([video]), 7) is video
+```
+
+**Las piezas falsas (líneas 15-94)**
+
+- **`FakeSession`** imita la sesión de la base de datos. Guarda las filas en memoria y apunta lo que se le pide: qué se añade, qué se borra, qué se refresca, qué consultas se hacen y cuántas veces se guarda (`commit`).
+- **`FakeProvider`** imita la plataforma. Tiene las mismas 4 operaciones que la "forma del enchufe" (ver 8.10), apunta cada llamada en `calls` y devuelve el estado que se le indique. Gracias a esa forma común, el servicio la acepta sin saber que es falsa.
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1 | Trae `logging`, para comparar el nivel del mensaje (`logging.WARNING`). |
+| 3-4 | Traen pytest y `Select`, el tipo de una consulta de SQLAlchemy. |
+| 6-10 | Traen los modelos del catálogo y de vídeos, el servicio, las piezas comunes de la plataforma y los schemas. |
+| 12 | Todos los tests del archivo son asíncronos. |
+| 15-20 | `FakeResult` imita el resultado de una consulta: `all()` devuelve las filas. |
+| 23-25 | `FakeSession` recibe filas de ejemplo y las guarda en un diccionario cuya clave es **(tipo, id)**, por ejemplo `(Style, 2)`. Así un artista y un estilo con el mismo id no se pisan. |
+| 26-30 | Las listas y el contador donde se apunta lo que hace el servicio. |
+| 32-33 | `get` busca una fila por tipo e id, como el `session.get` real. Si no está, devuelve `None`. |
+| 35-37 | `scalars` apunta la consulta y devuelve **todos** los vídeos guardados. No filtra: los tests que prueban filtros revisan la consulta apuntada (ver líneas 344-355). |
+| 39-49 | `add`, `delete`, `commit` y `refresh` solo apuntan. |
+| 52-53 | `FakeProvider` se llama `"mux"`, como el de verdad. |
+| 55-58 | Recibe el estado que devolverá `get_state` o, en su lugar, un error que lanzará. `calls` apunta cada llamada en orden. |
+| 60-62 | `create_upload` apunta la llamada y devuelve una subida de ejemplo (`up1`). |
+| 64-69 | `get_state` apunta la llamada y lanza el error, si lo hay, o devuelve el estado. El `assert` de la línea 68 hace que el test falle con claridad si se llama sin haberle dado un estado. |
+| 71-75 | `update_title` y `delete` solo apuntan. |
+| 78-79 | `to_sql` convierte una consulta de SQLAlchemy en texto SQL con los valores escritos (`literal_binds`), por ejemplo `videos.artist_id = 1`, para poder buscar trozos en él. |
+| 82-83 | Un elemento de cada tipo del catálogo, con ids del 1 al 4. |
+| 86-89 | Los datos de un vídeo nuevo que usan esos 4 elementos. |
+| 92-94 | `saved_video` crea un vídeo "ya guardado" (id 7, de Mux, subiendo). Se le pueden cambiar campos: `saved_video(status="ready")`. `fields \| changes` junta los dos diccionarios; si una clave está en los dos, gana la de `changes`. |
+| 97-113 | **Crear:** pide la subida a la plataforma con el título y el tamaño, añade el vídeo, guarda una vez, y el vídeo queda de Mux, con el id de la subida, sin id del vídeo y "subiendo". |
+| 116-126 | Si falta un elemento del catálogo (aquí se quita el estilo), lanza `CatalogItemMissingError` indicando el campo (`style_id`), **no** llama a la plataforma y no añade nada. Así no se crean subidas en Mux para vídeos que no se van a guardar. |
+| 129-151 | **Consultar el estado:** pregunta a la plataforma con el id de la subida (aún no hay id del vídeo), copia en el vídeo el estado, los ids, la duración y la miniatura, y guarda. |
+| 154-163 | Si la plataforma no trae el id del vídeo, se **conserva** el que ya había. La línea 161 comprueba además que se pregunta con los dos ids. |
+| 166-176 | Se ejecuta 2 veces. Si el vídeo ya está `ready` o `error` (estados finales), devuelve el vídeo sin preguntar a la plataforma y sin guardar. |
+| 179-186 | Un vídeo de Vimeo con el backend configurado con Mux: lanza `ProviderMismatchError` y no llama a la plataforma. |
+| 189-191 | Un vídeo que no existe (id 99) lanza `VideoNotFoundError`. |
+| 194-209 | **Lista de administración:** de tres vídeos (uno subiendo, uno listo y uno de Vimeo), solo pregunta por el primero. Devuelve los tres, guarda una vez, refresca solo el que cambió y la consulta los ordena del más nuevo al más antiguo. |
+| 212-228 | Si la plataforma falla, la lista **se devuelve igualmente**, el vídeo no cambia, no se guarda nada y se escribe un aviso. `caplog.record_tuples` es la lista de mensajes como (quién lo escribe, nivel, texto). `(cause: None)` aparece porque este error de prueba no viene de otro error. |
+| 231-245 | **Editar:** el vídeo ya tiene id en la plataforma y el título cambia, así que se cambia también allí. Se aplican todos los cambios, incluido borrar la descripción (`None`), y se guarda una vez. |
+| 248-261 | Se ejecuta 2 veces. No se llama a la plataforma si el título es el mismo, ni si el vídeo aún no tiene id en ella (sigue subiendo). En los dos casos se guarda igual. |
+| 264-275 | Si el artista no existe, lanza el error con `artist_id`, no llama a la plataforma, **no cambia nada** del vídeo y no guarda. La comprobación se hace antes de tocar nada. |
+| 278-280 | Editar un vídeo que no existe lanza `VideoNotFoundError`. |
+| 283-292 | **Borrar:** borra en la plataforma con el id del vídeo, borra la fila y guarda. |
+| 295-303 | Si la fila aún no tiene id del vídeo, primero pregunta a la plataforma si la subida ya lo creó (`as1`) y luego lo borra. Así no quedan vídeos huérfanos en Mux. |
+| 306-314 | Si la subida todavía no creó el vídeo, no hay nada que borrar en la plataforma: solo se borra la fila. |
+| 317-329 | Si la plataforma falla al borrar, **se conserva la fila**. Mejor un vídeo que se puede volver a intentar borrar que uno que sigue en Mux sin que la base de datos lo sepa. `FailingProvider` es un `FakeProvider` con `delete` cambiado para que lance el error. |
+| 332-341 | Borrar un vídeo de otra plataforma lanza `ProviderMismatchError` sin tocar nada. |
+| 344-355 | **Lista pública:** revisa el SQL de la consulta. Solo vídeos `ready` y publicados, con los dos filtros pedidos (artista y branding), **sin** el de estilo (no se pidió) y del más nuevo al más antiguo. |
+| 358-363 | Se ejecuta 2 veces. Un vídeo que no está listo o que no está publicado no se muestra al público: lanza `VideoNotFoundError` (que el router convierte en 404). |
+| 366-369 | Un vídeo listo y publicado sí se devuelve. |
+
+> En las líneas 166-176 el estado se da como texto (`"ready"`) y el servicio lo compara con `VideoStatus.READY`. Funciona porque `VideoStatus` es un `StrEnum` (ver 8.10): sus valores son textos, y `"ready"` y `VideoStatus.READY` se consideran iguales.
+
+#### `tests/test_videos.py` (NUEVO)
+
+Sigue la misma idea que `test_catalog.py` (ver 7.11): el servicio se sustituye por funciones falsas y se prueba solo la capa del router.
+
+```python
+1   import logging
+2   from datetime import UTC, datetime
+3   from typing import NoReturn
+4
+5   import pytest
+6   from fastapi.testclient import TestClient
+7
+8   from vimeo_backend.videos import service
+9   from vimeo_backend.videos.models import Video
+10  from vimeo_backend.videos.providers.base import VideoProviderError
+11  from vimeo_backend.videos.schemas import VideoCreateIn, VideoFilters, VideoUpdateIn
+12
+13  NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+14  VIDEO_PAYLOAD = {
+15      "title": "  Bachata combo  ",
+16      "artist_id": 1,
+17      "style_id": 2,
+18      "class_type_id": 3,
+19      "branding_id": 4,
+20      "size_bytes": 5000,
+21  }
+22
+23
+24  def make_video(**changes: object) -> Video:
+25      fields: dict[str, object] = {
+26          "id": 7,
+27          "title": "Bachata combo",
+28          "description": None,
+29          "artist_id": 1,
+30          "style_id": 2,
+31          "class_type_id": 3,
+32          "branding_id": 4,
+33          "provider": "mux",
+34          "status": "uploading",
+35          "is_published": True,
+36          "playback_id": None,
+37          "thumbnail_url": None,
+38          "duration_seconds": None,
+39          "size_bytes": 5000,
+40          "created_at": NOW,
+41          "updated_at": NOW,
+42      }
+43      return Video(**(fields | changes))
+44
+45
+46  def raise_error(error: Exception):
+47      async def fake(*args: object, **kwargs: object) -> NoReturn:
+48          raise error
+49
+50      return fake
+51
+52
+53  def test_create_video_returns_201_with_upload_url(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+54      received: list[VideoCreateIn] = []
+55
+56      async def fake_create_video(session: object, provider: object, data: VideoCreateIn) -> tuple[Video, str]:
+57          received.append(data)
+58          return make_video(), "https://upload.example/up1"
+59
+60      monkeypatch.setattr(service, "create_video", fake_create_video)
+61
+62      response = client.post("/admin/videos", json=VIDEO_PAYLOAD)
+63
+64      assert response.status_code == 201
+65      body = response.json()
+66      assert body["upload_url"] == "https://upload.example/up1"
+67      assert body["video"]["id"] == 7
+68      assert body["video"]["status"] == "uploading"
+69      assert received[0].title == "Bachata combo"
+70      assert received[0].is_published is True
+71
+72
+73  @pytest.mark.parametrize(
+74      "changes",
+75      [{"title": "   "}, {"size_bytes": 0}, {"artist_id": "abc"}],
+76  )
+77  def test_create_video_rejects_invalid_payload(client: TestClient, changes: dict[str, object]) -> None:
+78      response = client.post("/admin/videos", json=VIDEO_PAYLOAD | changes)
+79
+80      assert response.status_code == 422
+81
+82
+83  def test_refresh_status_returns_updated_video(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+84      calls: list[int] = []
+85
+86      async def fake_refresh_status(session: object, provider: object, video_id: int) -> Video:
+87          calls.append(video_id)
+88          return make_video(status="ready", playback_id="pb1", duration_seconds=125)
+89
+90      monkeypatch.setattr(service, "refresh_status", fake_refresh_status)
+91
+92      response = client.post("/admin/videos/7/refresh-status")
+93
+94      assert response.status_code == 200
+95      assert response.json()["status"] == "ready"
+96      assert response.json()["playback_id"] == "pb1"
+97      assert calls == [7]
+98
+99
+100 @pytest.mark.parametrize(
+101     ("url", "service_function", "error", "expected_status", "expected_detail"),
+102     [
+103         (
+104             "/admin/videos",
+105             "create_video",
+106             service.CatalogItemMissingError("style_id"),
+107             422,
+108             "style_id does not exist",
+109         ),
+110         ("/admin/videos", "create_video", VideoProviderError(), 502, "Video platform is not available"),
+111         ("/admin/videos/99/refresh-status", "refresh_status", service.VideoNotFoundError(), 404, "Video not found"),
+112         (
+113             "/admin/videos/7/refresh-status",
+114             "refresh_status",
+115             service.ProviderMismatchError(),
+116             409,
+117             "Video belongs to another platform",
+118         ),
+119         (
+120             "/admin/videos/7/refresh-status",
+121             "refresh_status",
+122             VideoProviderError(),
+123             502,
+124             "Video platform is not available",
+125         ),
+126     ],
+127 )
+128 def test_service_errors_are_translated_to_http_status(
+129     client: TestClient,
+130     monkeypatch: pytest.MonkeyPatch,
+131     url: str,
+132     service_function: str,
+133     error: Exception,
+134     expected_status: int,
+135     expected_detail: str,
+136 ) -> None:
+137     monkeypatch.setattr(service, service_function, raise_error(error))
+138
+139     response = client.post(url, json=VIDEO_PAYLOAD)
+140
+141     assert response.status_code == expected_status
+142     assert response.json() == {"detail": expected_detail}
+143
+144
+145 def test_list_public_videos_passes_filters(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+146     received: list[VideoFilters] = []
+147
+148     async def fake_list_public_videos(session: object, filters: VideoFilters) -> list[Video]:
+149         received.append(filters)
+150         return [make_video(status="ready", playback_id="pb1")]
+151
+152     monkeypatch.setattr(service, "list_public_videos", fake_list_public_videos)
+153
+154     response = client.get("/videos", params={"artist_id": 1, "style_id": 2})
+155
+156     assert response.status_code == 200
+157     body = response.json()
+158     assert [video["id"] for video in body] == [7]
+159     assert body[0]["playback_id"] == "pb1"
+160     assert "size_bytes" not in body[0]
+161     assert "status" not in body[0]
+162     assert received == [VideoFilters(artist_id=1, style_id=2)]
+163
+164
+165 def test_list_public_videos_rejects_invalid_filter(client: TestClient) -> None:
+166     response = client.get("/videos", params={"artist_id": "abc"})
+167
+168     assert response.status_code == 422
+169
+170
+171 def test_get_public_video(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+172     async def fake_get_public_video(session: object, video_id: int) -> Video:
+173         return make_video(id=video_id, status="ready", playback_id="pb1")
+174
+175     monkeypatch.setattr(service, "get_public_video", fake_get_public_video)
+176
+177     response = client.get("/videos/12")
+178
+179     assert response.status_code == 200
+180     assert response.json()["id"] == 12
+181
+182
+183 def test_list_admin_videos(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+184     async def fake_list_admin_videos(session: object, provider: object) -> list[Video]:
+185         return [make_video(id=2), make_video(id=1)]
+186
+187     monkeypatch.setattr(service, "list_admin_videos", fake_list_admin_videos)
+188
+189     response = client.get("/admin/videos")
+190
+191     assert response.status_code == 200
+192     assert [video["id"] for video in response.json()] == [2, 1]
+193     assert response.json()[0]["status"] == "uploading"
+194
+195
+196 def test_get_admin_video(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+197     async def fake_get_video(session: object, video_id: int) -> Video:
+198         return make_video(id=video_id)
+199
+200     monkeypatch.setattr(service, "get_video", fake_get_video)
+201
+202     response = client.get("/admin/videos/7")
+203
+204     assert response.status_code == 200
+205     assert response.json()["size_bytes"] == 5000
+206
+207
+208 def test_update_video_sends_only_received_fields(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+209     received: list[VideoUpdateIn] = []
+210
+211     async def fake_update_video(session: object, provider: object, video_id: int, data: VideoUpdateIn) -> Video:
+212         received.append(data)
+213         return make_video(title="New title", is_published=False)
+214
+215     monkeypatch.setattr(service, "update_video", fake_update_video)
+216
+217     response = client.patch("/admin/videos/7", json={"title": " New title ", "is_published": False})
+218
+219     assert response.status_code == 200
+220     assert response.json()["title"] == "New title"
+221     assert received[0].model_dump(exclude_unset=True) == {"title": "New title", "is_published": False}
+222
+223
+224 @pytest.mark.parametrize(
+225     "payload",
+226     [{"title": None}, {"title": "  "}, {"artist_id": None}, {"is_published": None}],
+227 )
+228 def test_update_video_rejects_invalid_payload(client: TestClient, payload: dict[str, object]) -> None:
+229     response = client.patch("/admin/videos/7", json=payload)
+230
+231     assert response.status_code == 422
+232
+233
+234 def test_update_video_allows_clearing_description(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+235     async def fake_update_video(session: object, provider: object, video_id: int, data: VideoUpdateIn) -> Video:
+236         return make_video()
+237
+238     monkeypatch.setattr(service, "update_video", fake_update_video)
+239
+240     response = client.patch("/admin/videos/7", json={"description": None})
+241
+242     assert response.status_code == 200
+243
+244
+245 def test_delete_video_returns_204(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+246     calls: list[int] = []
+247
+248     async def fake_delete_video(session: object, provider: object, video_id: int) -> None:
+249         calls.append(video_id)
+250
+251     monkeypatch.setattr(service, "delete_video", fake_delete_video)
+252
+253     response = client.delete("/admin/videos/7")
+254
+255     assert response.status_code == 204
+256     assert calls == [7]
+257
+258
+259 @pytest.mark.parametrize(
+260     ("method", "url", "service_function", "error", "expected_status", "expected_detail"),
+261     [
+262         ("GET", "/videos/99", "get_public_video", service.VideoNotFoundError(), 404, "Video not found"),
+263         ("GET", "/admin/videos/99", "get_video", service.VideoNotFoundError(), 404, "Video not found"),
+264         ("PATCH", "/admin/videos/99", "update_video", service.VideoNotFoundError(), 404, "Video not found"),
+265         (
+266             "PATCH",
+267             "/admin/videos/7",
+268             "update_video",
+269             service.CatalogItemMissingError("artist_id"),
+270             422,
+271             "artist_id does not exist",
+272         ),
+273         (
+274             "PATCH",
+275             "/admin/videos/7",
+276             "update_video",
+277             service.ProviderMismatchError(),
+278             409,
+279             "Video belongs to another platform",
+280         ),
+281         ("PATCH", "/admin/videos/7", "update_video", VideoProviderError(), 502, "Video platform is not available"),
+282         ("DELETE", "/admin/videos/99", "delete_video", service.VideoNotFoundError(), 404, "Video not found"),
+283         (
+284             "DELETE",
+285             "/admin/videos/7",
+286             "delete_video",
+287             service.ProviderMismatchError(),
+288             409,
+289             "Video belongs to another platform",
+290         ),
+291         ("DELETE", "/admin/videos/7", "delete_video", VideoProviderError(), 502, "Video platform is not available"),
+292     ],
+293 )
+294 def test_read_update_delete_errors_are_translated(
+295     client: TestClient,
+296     monkeypatch: pytest.MonkeyPatch,
+297     method: str,
+298     url: str,
+299     service_function: str,
+300     error: Exception,
+301     expected_status: int,
+302     expected_detail: str,
+303 ) -> None:
+304     monkeypatch.setattr(service, service_function, raise_error(error))
+305
+306     response = client.request(method, url, json={"title": "New"} if method == "PATCH" else None)
+307
+308     assert response.status_code == expected_status
+309     assert response.json() == {"detail": expected_detail}
+310
+311
+312 def test_provider_error_is_logged(
+313     client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+314 ) -> None:
+315     error = VideoProviderError("Mux responded 404 to PATCH /video/v1/assets/as1")
+316     monkeypatch.setattr(service, "update_video", raise_error(error))
+317
+318     response = client.patch("/admin/videos/7", json={"title": "New"})
+319
+320     assert response.status_code == 502
+321     assert caplog.record_tuples == [
+322         (
+323             "vimeo_backend.videos.router",
+324             logging.WARNING,
+325             "Video platform failed: Mux responded 404 to PATCH /video/v1/assets/as1 (cause: None)",
+326         )
+327     ]
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1-3 | Traen `logging`, fechas con zona horaria y `NoReturn`. |
+| 5-11 | Traen pytest, el navegador falso, el servicio, el modelo, el error de la plataforma y los schemas. |
+| 13 | Una fecha fija para los ejemplos. |
+| 14-21 | Los datos de un vídeo nuevo. El título lleva espacios a propósito, para comprobar que se limpian. |
+| 24-43 | `make_video` crea un vídeo de ejemplo con **todos** los campos que devuelve la API (también las fechas). La ruta convierte el vídeo en JSON y, si faltara uno obligatorio (por ejemplo, las fechas), daría error. Se le pueden cambiar campos, igual que a `saved_video`. |
+| 46-50 | Igual que `raise_error` en `test_catalog.py`, pero recibe el error **ya creado** en lugar del tipo, porque `CatalogItemMissingError` necesita saber qué campo falta (`CatalogItemMissingError("style_id")`). |
+| 53-70 | **Crear:** responde 201 con el enlace de subida y el vídeo. Las líneas 69-70 comprueban que el servicio recibió el título **sin espacios** y que `is_published` vale `True` aunque no se envió. |
+| 73-80 | Se ejecuta 3 veces. Título de solo espacios, tamaño 0 o un artista que no es un número: 422 sin llegar al servicio. |
+| 83-97 | **Consultar el estado:** responde 200 con el vídeo actualizado, y el servicio recibió el id `7` como número. |
+| 100-142 | Se ejecuta 5 veces. Cada error del servicio se convierte en su código y su mensaje: elemento del catálogo que falta → 422 `"style_id does not exist"`; plataforma caída → 502; vídeo que no existe → 404; otra plataforma → 409. La línea 139 envía siempre los datos de un vídeo nuevo; la ruta `refresh-status` simplemente los ignora. La línea 142 comprueba el JSON **completo**, para que no se cuele ningún detalle interno. |
+| 145-162 | **Lista pública:** pasa los filtros al servicio y la respuesta **no incluye** datos internos como `size_bytes` o `status`. La línea 162 comprueba que el servicio recibió los filtros convertidos a números y los demás vacíos. |
+| 165-168 | Un filtro que no es un número (`artist_id=abc`) da 422. |
+| 171-180 | **Un vídeo público:** el id de la dirección (`12`) llega al servicio como número. |
+| 183-193 | **Lista de administración:** devuelve los vídeos en el orden que da el servicio y con el estado (que la lista pública no lleva). |
+| 196-205 | **Un vídeo de administración:** la respuesta sí incluye `size_bytes`. |
+| 208-221 | **Editar:** el servicio recibe **solo** los campos enviados (`exclude_unset=True` quita los que no venían) y el título ya limpio. |
+| 224-231 | Se ejecuta 4 veces. `null` en el título, en el artista o en `is_published`, o un título de solo espacios: 422. |
+| 234-242 | En cambio, `null` en la descripción sí se acepta: sirve para borrarla (ver `NULLABLE_FIELDS` en 8.13). |
+| 245-256 | **Borrar:** 204, y el servicio recibió el id `7`. |
+| 259-309 | Se ejecuta 9 veces: los errores de ver, editar y borrar, con su código y su mensaje. La línea 306 solo envía datos en el `PATCH`. |
+| 312-327 | Cuando la plataforma falla, además de responder 502, el router escribe en la consola un aviso con el detalle. El mensaje que se comprueba es el mismo formato que el real de 8.8. |
+
+---
+
+### 8.18 Cómo se entera el backend de que un vídeo está listo (opciones A, B y C)
+
+**El problema:** después de la subida, Mux procesa el vídeo por su cuenta. Nuestra base de datos no se entera sola: el vídeo se queda en `uploading` hasta que **alguien le pregunte a Mux** (ver el paso 7 de la tabla de 8.1). Hay tres formas de hacerlo:
+
+| Opción | Cómo funciona | Estado | A favor | En contra |
+|---|---|---|---|---|
+| **A** | Tras subir el archivo, la zona de administración llama cada pocos segundos a `POST /admin/videos/{video_id}/refresh-status` hasta que el estado sea `ready` o `error`. | La ruta ya existe; falta el frontend | El administrador ve el cambio enseguida. | Solo funciona mientras la página sigue abierta, y hace muchas peticiones. |
+| **B** | `GET /admin/videos`, antes de responder, pregunta a Mux por los vídeos que aún no han terminado y guarda su estado. | **Hecha** | No necesita nada más: basta con abrir la lista. | Solo se actualiza cuando alguien abre la lista. Además, cada vídeo pendiente es una pregunta a Mux, así que con muchos pendientes la lista tarda más. |
+| **C** | **Webhook:** es Mux quien avisa. Cuando el vídeo cambia de estado, Mux envía un mensaje a una dirección de nuestro backend, por ejemplo con el evento `video.asset.ready`. | Paso 6 | Automático, aunque no haya nadie conectado. | Necesita que el backend tenga una dirección pública en internet (Railway). Desde `localhost`, Mux no puede llegar. |
+
+**El plan:** A y B ahora, y C en el paso 6. Cuando llegue C, A y B se quedan como plan de respaldo, por si algún aviso de Mux se pierde.
+
+> ⚠️ La lista pública (`GET /videos`) **no** pregunta a Mux: solo muestra lo que ya pone `ready` en la base de datos. Hasta que exista el webhook, un vídeo recién subido no aparece al público hasta que el administrador abre su lista o consulta su estado.
+
+### 8.19 Comprobar el paso 5
+
+```powershell
+uv run ruff check --fix .
+uv run ruff format .
+uv run ruff check .
+uv run pytest
+```
+
+Lo esperado: Ruff sin errores y **92 passed** (los 14 de antes + 78 nuevos, ver 8.17).
+
+**Prueba real con Mux.** Hace falta un vídeo corto en el ordenador. Para no gastar, se usa el modo de prueba **solo en esta terminal**, sin tocar el `.env`:
+
+```powershell
+$env:MUX_TEST_MODE="true"
+uv run fastapi dev src/vimeo_backend/main.py
+```
+
+Con la API arrancada, en **otra** terminal:
+
+| # | Prueba | Resultado esperado |
+|---|---|---|
+| 1 | `curl.exe http://127.0.0.1:8000/catalog` | Las 4 listas. Apunta un id existente de cada una para la prueba 2. |
+| 2 | Crear el vídeo (comando 2, abajo) | 201 con el vídeo en `uploading` y un `upload_url`. Apunta el `id` del vídeo. |
+| 3 | Subir el archivo a ese enlace (comando 3) | Termina sin mensajes de error. En el panel de Mux aparece el vídeo en la lista de *assets*. |
+| 4 | `curl.exe http://127.0.0.1:8000/admin/videos` (opción B) | Primero `processing`; al cabo de unos segundos, `ready`, con `playback_id`, `duration_seconds` y `thumbnail_url`. |
+| 5 | `curl.exe -X POST http://127.0.0.1:8000/admin/videos/ID/refresh-status` (opción A) | 200 con el vídeo y su estado. Cambia `ID` por el número de la prueba 2. |
+| 6 | `curl.exe http://127.0.0.1:8000/videos` | El vídeo aparece, **sin** `status` ni `size_bytes`. |
+| 7 | Cambiar el título (comando 7) | 200 con el título nuevo. En el panel de Mux, el vídeo también cambia de título. |
+| 8 | `curl.exe -i -X DELETE http://127.0.0.1:8000/admin/videos/ID` | `204 No Content`. El vídeo desaparece de las listas y del panel de Mux. |
+| 9 | Repetir la prueba 8 | 404 `{"detail":"Video not found"}`. |
+
+Los comandos largos (cambia los ids, la ruta del archivo y el enlace):
+
+```powershell
+# 2. Crear el vídeo
+curl.exe -X POST http://127.0.0.1:8000/admin/videos -H "Content-Type: application/json" -d '{\"title\": \"Prueba paso 5\", \"artist_id\": 2, \"style_id\": 2, \"class_type_id\": 2, \"branding_id\": 2, \"size_bytes\": 1000}'
+
+# 3. Subir el archivo
+curl.exe -X PUT -T "C:\ruta\a\tu-video.mp4" "PEGA_AQUI_EL_UPLOAD_URL"
+
+# 7. Cambiar el título
+curl.exe -X PATCH http://127.0.0.1:8000/admin/videos/ID -H "Content-Type: application/json" -d '{\"title\": \"Titulo cambiado\"}'
+```
+
+- Se escribe `curl.exe` y no `curl` porque, en Windows PowerShell, `curl` es otro comando con el mismo nombre que funciona distinto.
+- Las `\"` dentro del JSON hacen falta en Windows PowerShell 5.1: sin ellas, las comillas no llegan a `curl.exe`.
+- El enlace de subida va **entre comillas** porque lleva caracteres como `&`, que PowerShell interpretaría.
+- `size_bytes` es el tamaño que dice el administrador. De momento solo se guarda en la base de datos: no se envía a Mux ni se compara con el archivo real.
+
+> Los vídeos de prueba de Mux llevan el **logo de Mux**, duran como máximo **10 segundos** y Mux los **borra a las 24 horas**. Si se borran así, la fila sigue en la base de datos como `ready`. Se puede borrar con `DELETE` sin problema: el 404 de Mux se acepta (ver 8.17).
+
+**Prueba del error de la plataforma (502 y mensaje en la consola).** Para la API (`Ctrl+C`) y, en esa misma terminal:
+
+```powershell
+$env:MUX_TOKEN_SECRET="wrong"
+uv run fastapi dev src/vimeo_backend/main.py
+```
+
+Repite el comando 2. Lo esperado:
+
+- La respuesta es `{"detail":"Video platform is not available"}`, con código 502.
+- En la consola de la API aparece una línea como esta:
+
+```
+2026-12-16 13:51:02,478 WARNING vimeo_backend.videos.router: Video platform failed: Mux responded 401 to POST /video/v1/uploads (cause: None)
+```
+
+`401` significa que Mux no aceptó las claves. Al terminar, para la API y quita las dos variables de la terminal:
+
+```powershell
+Remove-Item Env:MUX_TOKEN_SECRET
+Remove-Item Env:MUX_TEST_MODE
+```
+
+### 8.20 Qué queda pendiente de los vídeos
+
+| Tema | Qué falta | Cuándo |
+|---|---|---|
+| Proteger las rutas | Las rutas `/admin/...` las puede usar cualquiera. | Paso 4 (login) |
+| Aviso automático de Mux | La opción C de 8.18: una ruta que reciba los avisos de Mux y compruebe que de verdad vienen de Mux. | Paso 6 |
+| Producción | En Railway: las claves de Mux en las variables del servicio, `VIDEO_UPLOAD_CORS_ORIGIN` con la dirección del frontend y `MUX_TEST_MODE=false`. | Paso 6 |
+| Subir desde el navegador | La zona de administración tendrá que subir el archivo al `upload_url`. Para archivos grandes, Mux admite la subida por trozos, que se puede reanudar si se corta. | Frontend |
+| Vimeo | Crear `providers/vimeo.py` con las 4 operaciones, admitir `vimeo` en `video_provider` (ver 8.7) y elegirlo en la fábrica (ver 8.12). La base de datos ya admite `vimeo` (ver 8.3). | Después del frontend |
+| Enlazar con Mux | Guardar en Mux nuestro id del vídeo en `meta.external_id` (hasta 128 caracteres), para encontrarlo fácilmente desde su panel. Hoy la subida se pide **antes** de guardar la fila, así que el id aún no existe: habría que añadirlo después. | Opcional |
+| Calidad máxima | Mux procesa los vídeos como mucho a 1080p (`max_resolution_tier`). Admite `1440p` y `2160p` (4K), con un precio distinto. | Opcional |
+
+> Mux avisa de que los datos de `meta` pueden verse desde el reproductor. Ahí no se deben poner datos personales.
+
+---
+
+## 9. Cómo arrancar y comprobar el proyecto
 
 Todos los comandos se ejecutan en la terminal, dentro de la carpeta `vimeo-backend`.
 
@@ -1500,7 +3914,7 @@ Todos los comandos se ejecutan en la terminal, dentro de la carpeta `vimeo-backe
 
 1. Instalar uv: `winget install --id=astral-sh.uv -e` y reiniciar VS Code.
 2. Instalar las librerías del proyecto: `uv sync`.
-3. Copiar `.env.example` como `.env` y rellenar la `DATABASE_URL` real.
+3. Copiar `.env.example` como `.env` y rellenar los valores reales: la `DATABASE_URL` y las claves de Mux, `MUX_TOKEN_ID` y `MUX_TOKEN_SECRET` (ver sección 8). Sin las claves de Mux, la API no arranca.
 
 ### Comandos del día a día
 
@@ -1520,27 +3934,32 @@ Todos los comandos se ejecutan en la terminal, dentro de la carpeta `vimeo-backe
 | http://127.0.0.1:8000/health | `{"status":"ok"}` |
 | http://127.0.0.1:8000/health/db | `{"status":"ok"}` si la conexión con Supabase funciona |
 | http://127.0.0.1:8000/catalog | Las 4 listas del catálogo (artistas, estilos, tipos de clase y brandings) |
+| http://127.0.0.1:8000/videos | Los vídeos que ve el público: solo los listos y publicados |
+| http://127.0.0.1:8000/admin/videos | Todos los vídeos, en cualquier estado (de momento sin login) |
 | http://127.0.0.1:8000/docs | La documentación interactiva de la API, donde se pueden probar las rutas |
 
 ---
 
-## 9. Qué falta por hacer
+## 10. Qué falta por hacer
+
+En la tabla, los pasos aparecen en el orden en que se hacen. El paso 5 se hizo antes que el 4.
 
 | Paso | Contenido | Estado |
 |---|---|---|
 | 3 | Modelos de las tablas y gestión del catálogo (crear, renombrar y borrar artistas, estilos, tipos de clase y branding) | Hecho |
+| 5 | Vídeos con Mux: preparar la subida, consultar su estado, editar, borrar, listar para el público y mensajes de error en la consola | Hecho |
 | 4 | Login del administrador y protección de las rutas de administración | Siguiente |
-| 5 | Vídeos: preparar la subida a Vimeo, consultar su estado, editar, borrar y listar para el público | Pendiente |
-| 6 | Publicación en Railway | Pendiente |
+| — | Plantilla base: un repositorio reutilizable con la configuración y la estructura de este backend | Pendiente |
+| 6 | Publicación en Railway y aviso automático de Mux cuando un vídeo está listo (webhook) | Pendiente |
 | — | Frontend público y zona de administración | Pendiente (sin diseño) |
-
-> Antes del paso 5 hay que añadir al modelo `Video` las columnas `duration_seconds` y `size_bytes` (ver 7.5).
+| — | Añadir Vimeo como segunda plataforma de vídeo | Pendiente |
 
 ---
 
-## 10. Historial de cambios de esta guía
+## 11. Historial de cambios de esta guía
 
 | Fecha | Cambio |
 |---|---|
 | 2026-12-02 | Primera versión: decisiones de diseño, herramientas, Supabase/Railway y paso 2. |
 | 2026-12-04 | Paso 3 (modelos y gestión del catálogo), apartado "Aplicación del patrón de 4 capas al proyecto" y `line-length` a 120. |
+| 2026-12-16 | Paso 5 (vídeos con Mux, plataforma de vídeo intercambiable y mensajes de error en la consola). Se actualizan las secciones 1, 2, 3 y 4.4, las notas de 5.5, 5.6, 5.8 y 7.5, y las secciones de arrancar y de lo que falta. |
