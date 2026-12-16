@@ -1,5 +1,5 @@
+import logging
 from collections.abc import Mapping, Sequence
-from contextlib import suppress
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +9,8 @@ from vimeo_backend.catalog.service import MODELS
 from vimeo_backend.videos.models import Video
 from vimeo_backend.videos.providers.base import VideoProvider, VideoProviderError, VideoStatus
 from vimeo_backend.videos.schemas import VideoCreateIn, VideoFilters, VideoUpdateIn
+
+logger = logging.getLogger(__name__)
 
 CATALOG_FIELDS: dict[CatalogKind, str] = {
     CatalogKind.ARTIST: "artist_id",
@@ -75,10 +77,12 @@ async def list_admin_videos(session: AsyncSession, provider: VideoProvider) -> S
     synced: list[Video] = []
     for video in videos:
         if video.provider == provider.name and video.status not in FINAL_STATUSES:
-            with suppress(VideoProviderError):
+            try:
                 await _sync_with_provider(video, provider)
+            except VideoProviderError as error:
+                logger.warning("Could not sync video %s: %s (cause: %r)", video.id, error, error.__cause__)
+            else:
                 synced.append(video)
-
     if synced:
         await session.commit()
         for video in synced:

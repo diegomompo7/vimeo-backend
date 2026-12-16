@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 from sqlalchemy import Select
 
@@ -207,16 +209,23 @@ async def test_list_admin_videos_syncs_only_pending_videos_of_current_provider()
     assert "ORDER BY videos.created_at DESC" in to_sql(session.queries[0])
 
 
-async def test_list_admin_videos_still_lists_when_provider_fails() -> None:
+async def test_list_admin_videos_still_lists_when_provider_fails(caplog: pytest.LogCaptureFixture) -> None:
     video = saved_video()
     session = FakeSession([video])
-    provider = FakeProvider(error=VideoProviderError())
+    provider = FakeProvider(error=VideoProviderError("Mux responded 500 to GET /video/v1/uploads/up1"))
 
     videos = await service.list_admin_videos(session, provider)
 
     assert videos == [video]
     assert video.status == "uploading"
     assert session.commits == 0
+    assert caplog.record_tuples == [
+        (
+            "vimeo_backend.videos.service",
+            logging.WARNING,
+            "Could not sync video 7: Mux responded 500 to GET /video/v1/uploads/up1 (cause: None)",
+        )
+    ]
 
 
 async def test_update_video_saves_changes_and_renames_in_provider() -> None:

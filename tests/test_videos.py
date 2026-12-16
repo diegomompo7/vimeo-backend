@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from typing import NoReturn
 
@@ -306,3 +307,21 @@ def test_read_update_delete_errors_are_translated(
 
     assert response.status_code == expected_status
     assert response.json() == {"detail": expected_detail}
+
+
+def test_provider_error_is_logged(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    error = VideoProviderError("Mux responded 404 to PATCH /video/v1/assets/as1")
+    monkeypatch.setattr(service, "update_video", raise_error(error))
+
+    response = client.patch("/admin/videos/7", json={"title": "New"})
+
+    assert response.status_code == 502
+    assert caplog.record_tuples == [
+        (
+            "vimeo_backend.videos.router",
+            logging.WARNING,
+            "Video platform failed: Mux responded 404 to PATCH /video/v1/assets/as1 (cause: None)",
+        )
+    ]

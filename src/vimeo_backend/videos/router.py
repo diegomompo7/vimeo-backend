@@ -1,3 +1,4 @@
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -15,12 +16,19 @@ from vimeo_backend.videos.schemas import (
     VideoUploadOut,
 )
 
+logger = logging.getLogger(__name__)
+
 public_router = APIRouter(prefix="/videos", tags=["Videos"])
 admin_router = APIRouter(prefix="/admin/videos", tags=["Admin Videos"])
 
 PROVIDER_UNAVAILABLE = "Video platform is not available"
 VIDEO_NOT_FOUND = "Video not found"
 PROVIDER_MISMATCH = "Video belongs to another platform"
+
+
+def _provider_unavailable(error: VideoProviderError) -> HTTPException:
+    logger.warning("Video platform failed: %s (cause: %r)", error, error.__cause__)
+    return HTTPException(status.HTTP_502_BAD_GATEWAY, PROVIDER_UNAVAILABLE)
 
 
 @public_router.get("")
@@ -59,8 +67,8 @@ async def create_video(payload: VideoCreateIn, session: SessionDep, provider: Vi
         video, upload_url = await service.create_video(session, provider, payload)
     except service.CatalogItemMissingError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{error.field} does not exist") from None
-    except VideoProviderError:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, PROVIDER_UNAVAILABLE) from None
+    except VideoProviderError as error:
+        raise _provider_unavailable(error) from None
     return VideoUploadOut(video=VideoOut.model_validate(video), upload_url=upload_url)
 
 
@@ -72,8 +80,8 @@ async def refresh_video_status(video_id: int, session: SessionDep, provider: Vid
         raise HTTPException(status.HTTP_404_NOT_FOUND, VIDEO_NOT_FOUND) from None
     except service.ProviderMismatchError:
         raise HTTPException(status.HTTP_409_CONFLICT, PROVIDER_MISMATCH) from None
-    except VideoProviderError:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, PROVIDER_UNAVAILABLE) from None
+    except VideoProviderError as error:
+        raise _provider_unavailable(error) from None
     return VideoOut.model_validate(video)
 
 
@@ -89,8 +97,8 @@ async def update_video(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{error.field} does not exist") from None
     except service.ProviderMismatchError:
         raise HTTPException(status.HTTP_409_CONFLICT, PROVIDER_MISMATCH) from None
-    except VideoProviderError:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, PROVIDER_UNAVAILABLE) from None
+    except VideoProviderError as error:
+        raise _provider_unavailable(error) from None
     return VideoOut.model_validate(video)
 
 
@@ -102,5 +110,5 @@ async def delete_video(video_id: int, session: SessionDep, provider: VideoProvid
         raise HTTPException(status.HTTP_404_NOT_FOUND, VIDEO_NOT_FOUND) from None
     except service.ProviderMismatchError:
         raise HTTPException(status.HTTP_409_CONFLICT, PROVIDER_MISMATCH) from None
-    except VideoProviderError:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, PROVIDER_UNAVAILABLE) from None
+    except VideoProviderError as error:
+        raise _provider_unavailable(error) from None
