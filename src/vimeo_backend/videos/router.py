@@ -1,8 +1,9 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from vimeo_backend.auth.dependencies import require_admin
 from vimeo_backend.db.session import SessionDep
 from vimeo_backend.videos import service
 from vimeo_backend.videos.providers.base import VideoProviderError
@@ -19,7 +20,7 @@ from vimeo_backend.videos.schemas import (
 logger = logging.getLogger(__name__)
 
 public_router = APIRouter(prefix="/videos", tags=["Videos"])
-admin_router = APIRouter(prefix="/admin/videos", tags=["Admin Videos"])
+admin_router = APIRouter(prefix="/admin/videos", tags=["Admin Videos"], dependencies=[Depends(require_admin)])
 
 PROVIDER_UNAVAILABLE = "Video platform is not available"
 VIDEO_NOT_FOUND = "Video not found"

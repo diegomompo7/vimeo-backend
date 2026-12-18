@@ -1,14 +1,15 @@
 from collections.abc import Sequence
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
+from vimeo_backend.auth.dependencies import require_admin
 from vimeo_backend.catalog import service
 from vimeo_backend.catalog.models import CatalogItem
 from vimeo_backend.catalog.schemas import CatalogItemIn, CatalogItemOut, CatalogKind, CatalogOut
 from vimeo_backend.db.session import SessionDep
 
 public_router = APIRouter(prefix="/catalog", tags=["Catalog"])
-admin_router = APIRouter(prefix="/admin/catalog", tags=["Admin Catalog"])
+admin_router = APIRouter(prefix="/admin/catalog", tags=["Admin Catalog"], dependencies=[Depends(require_admin)])
 
 
 def _to_out(items: Sequence[CatalogItem]) -> list[CatalogItemOut]:

@@ -10,7 +10,7 @@ from jwt import PyJWKClient
 from jwt.algorithms import ECAlgorithm
 from jwt.exceptions import PyJWKClientConnectionError
 
-from vimeo_backend.auth.dependencies import create_jwks_client, get_jwks_client
+from vimeo_backend.auth.dependencies import create_jwks_client, get_jwks_client, require_admin
 from vimeo_backend.core.config import Settings, get_settings
 from vimeo_backend.main import app
 
@@ -23,6 +23,13 @@ OTHER_USER_ID = "9b2e7c4a-1d3f-4e5a-8b6c-7d8e9f0a1b2c"
 
 PRIVATE_KEY = ec.generate_private_key(ec.SECP256R1())
 OTHER_PRIVATE_KEY = ec.generate_private_key(ec.SECP256R1())
+
+ADMIN_ROUTES = [
+    pytest.param(method.upper(), path, id=f"{method.upper()} {path}")
+    for path, operations in app.openapi()["paths"].items()
+    if path.startswith("/admin")
+    for method in operations
+]
 
 
 class FakeJWKClient(PyJWKClient):
@@ -65,6 +72,7 @@ def auth_header(token: str) -> dict[str, str]:
 def auth_client(client: TestClient, make_settings: MakeSettings) -> Iterator[TestClient]:
     app.dependency_overrides[get_settings] = lambda: make_settings()
     app.dependency_overrides[get_jwks_client] = FakeJWKClient
+    del app.dependency_overrides[require_admin]
     yield client
 
 
@@ -142,3 +150,23 @@ def test_jwks_client_uses_project_keys_url(make_settings: MakeSettings) -> None:
     jwks_client = create_jwks_client(make_settings())
 
     assert jwks_client.uri == "https://test-project.supabase.co/auth/v1/.well-known/jwks.json"
+
+
+def test_admin_routes_are_collected() -> None:
+    assert len(ADMIN_ROUTES) >= 10
+
+
+@pytest.mark.parametrize(("method", "path"), ADMIN_ROUTES)
+def test_admin_routes_require_token(auth_client: TestClient, method: str, path: str) -> None:
+    response = auth_client.request(method, path)
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+@pytest.mark.parametrize(("method", "path"), ADMIN_ROUTES)
+def test_admin_routes_reject_other_users(auth_client: TestClient, method: str, path: str) -> None:
+    response = auth_client.request(method, path, headers=auth_header(make_token(sub=OTHER_USER_ID)))
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Admin access required"}
