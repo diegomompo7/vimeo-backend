@@ -19,7 +19,7 @@ class InvalidAccessTokenError(AuthError):
 
 
 class NotAdminError(AuthError):
-    """The token is valid, but is does not belong to the administrator."""
+    """The token is valid, but it does not belong to the administrator."""
 
 
 class MfaRequiredError(NotAdminError):

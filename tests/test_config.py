@@ -86,7 +86,7 @@ def test_admin_require_mfa_defaults_to_true(make_settings: MakeSettings) -> None
     settings = make_settings()
 
     assert settings.admin_require_mfa is True
-    
+
 
 def test_settings_errors_do_not_show_values(make_settings: MakeSettings) -> None:
     with pytest.raises(ValidationError) as error:
