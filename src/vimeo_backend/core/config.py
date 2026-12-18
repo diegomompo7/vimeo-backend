@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     mux_test_mode: bool = False
     supabase_url: str = Field(pattern=r"^https://[^/\s]+$")
     admin_user_id: UUID
-    admin_require_mfa: bool = False
+    admin_require_mfa: bool = True
 
     @property
     def async_database_url(self) -> str:

@@ -82,11 +82,11 @@ def test_invalid_admin_user_id_is_rejected(make_settings: MakeSettings) -> None:
         make_settings(admin_user_id="admin@example.com")
 
 
-def test_admin_require_mfa_defaults_to_false(make_settings: MakeSettings) -> None:
+def test_admin_require_mfa_defaults_to_true(make_settings: MakeSettings) -> None:
     settings = make_settings()
 
-    assert settings.admin_require_mfa is False
-
+    assert settings.admin_require_mfa is True
+    
 
 def test_settings_errors_do_not_show_values(make_settings: MakeSettings) -> None:
     with pytest.raises(ValidationError) as error:

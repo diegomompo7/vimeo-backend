@@ -49,7 +49,7 @@ def make_token(*, key: Any = PRIVATE_KEY, algorithm: str = "ES256", kid: str = K
         "iss": ISSUER,
         "aud": "authenticated",
         "role": "authenticated",
-        "aal": "aal1",
+        "aal": "aal2",
         "exp": int(time.time()) + 3600,
         **overrides,
     }
@@ -72,7 +72,7 @@ def test_admin_token_is_accepted(auth_client: TestClient) -> None:
     response = auth_client.get("/admin/me", headers=auth_header(make_token()))
 
     assert response.status_code == 200
-    assert response.json() == {"user_id": ADMIN_ID, "aal": "aal1"}
+    assert response.json() == {"user_id": ADMIN_ID, "aal": "aal2"}
 
 
 def test_missing_token_is_rejected(auth_client: TestClient) -> None:
@@ -110,22 +110,23 @@ def test_token_of_another_user_is_forbidden(auth_client: TestClient) -> None:
     assert response.json() == {"detail": "Admin access required"}
 
 
-def test_mfa_is_required_when_enabled(auth_client: TestClient, make_settings: MakeSettings) -> None:
-    app.dependency_overrides[get_settings] = lambda: make_settings(admin_require_mfa=True)
-
-    response = auth_client.get("/admin/me", headers=auth_header(make_token(aal="aal1")))
+@pytest.mark.parametrize("aal", [pytest.param("aal1", id="password-only"), pytest.param(None, id="without-aal")])
+def test_mfa_is_required_by_default(auth_client: TestClient, aal: str | None) -> None:
+    response = auth_client.get("/admin/me", headers=auth_header(make_token(aal=aal)))
 
     assert response.status_code == 403
     assert response.json() == {"detail": "Two-step verification required"}
 
 
-def test_mfa_token_is_accepted_when_enabled(auth_client: TestClient, make_settings: MakeSettings) -> None:
-    app.dependency_overrides[get_settings] = lambda: make_settings(admin_require_mfa=True)
+def test_password_only_login_is_accepted_when_mfa_disabled(
+    auth_client: TestClient, make_settings: MakeSettings
+) -> None:
+    app.dependency_overrides[get_settings] = lambda: make_settings(admin_require_mfa=False)
 
-    response = auth_client.get("/admin/me", headers=auth_header(make_token(aal="aal2")))
+    response = auth_client.get("/admin/me", headers=auth_header(make_token(aal="aal1")))
 
     assert response.status_code == 200
-    assert response.json()["aal"] == "aal2"
+    assert response.json()["aal"] == "aal1"
 
 
 def test_unreachable_supabase_returns_503(auth_client: TestClient) -> None:
