@@ -9,20 +9,26 @@ SUPABASE_AUDIENCE = "authenticated"
 ALLOWED_ALGORITHMS = ["ES256"]
 REQUIRED_CLAIMS = ["exp", "iss", "aud", "sub"]
 
+
 class AuthError(Exception):
     """Base error for admin authentication problems."""
+
 
 class InvalidAccessTokenError(AuthError):
     """The token is missing, malformed, expired or not signed by our Supabase project."""
 
+
 class NotAdminError(AuthError):
     """The token is valid, but is does not belong to the administrator."""
 
+
 class MfaRequiredError(NotAdminError):
-    """The administrador logged in without the required two-step verification."""
+    """The administrator logged in without the required two-step verification."""
+
 
 class AuthUnavailableError(AuthError):
     """The Supabase public keys could not be loaded."""
+
 
 def verify_admin_token(token: str, jwks_client: PyJWKClient, settings: Settings) -> AdminOut:
     """Check a Supabase Auth access token and return the administrator it belongs to."""
@@ -34,7 +40,7 @@ def verify_admin_token(token: str, jwks_client: PyJWKClient, settings: Settings)
             algorithms=ALLOWED_ALGORITHMS,
             audience=SUPABASE_AUDIENCE,
             issuer=settings.supabase_auth_url,
-            options={"require": REQUIRED_CLAIMS}
+            options={"require": REQUIRED_CLAIMS},
         )
     except (PyJWKClientConnectionError, PyJWKSetError) as error:
         raise AuthUnavailableError("Could not load the Supabase Auth public keys") from error

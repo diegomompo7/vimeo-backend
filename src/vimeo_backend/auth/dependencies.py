@@ -15,17 +15,20 @@ JWKS_TIMEOUT_SECONDS = 5
 
 bearer_scheme = HTTPBearer()
 
+
 def create_jwks_client(settings: Settings) -> PyJWKClient:
     """Create the client that downloads (and caches) the Supabase Auth public keys."""
     return PyJWKClient(settings.supabase_jwks_url, timeout=JWKS_TIMEOUT_SECONDS)
 
+
 def get_jwks_client(request: Request) -> PyJWKClient:
     return request.app.state.jwks_client
 
+
 def require_admin(
-        credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
-        jwks_client: Annotated[PyJWKClient, Depends(get_jwks_client)],
-        settings: Annotated[Settings, Depends(get_settings)],
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
+    jwks_client: Annotated[PyJWKClient, Depends(get_jwks_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> AdminOut:
     """Let the request through only with a valid access token of the administrator."""
     try:
