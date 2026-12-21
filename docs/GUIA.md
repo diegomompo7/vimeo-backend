@@ -2,7 +2,7 @@
 
 Esta guía explica, paso a paso y sin dar nada por sabido, cómo está construido este proyecto y por qué. Se actualiza cada vez que se añade algo nuevo.
 
-**Última actualización:** paso 5 (vídeos con Mux y plataforma de vídeo intercambiable).
+**Última actualización:** paso 4 (login del administrador con Supabase Auth y rutas de administración protegidas).
 
 ---
 
@@ -16,9 +16,10 @@ Esta guía explica, paso a paso y sin dar nada por sabido, cómo está construid
 6. [Aplicación del patrón de 4 capas al proyecto](#6-aplicación-del-patrón-de-4-capas-al-proyecto)
 7. [Paso 3 — Modelos de las tablas y gestión del catálogo](#7-paso-3--modelos-de-las-tablas-y-gestión-del-catálogo)
 8. [Paso 5 — Vídeos](#8-paso-5--vídeos)
-9. [Cómo arrancar y comprobar el proyecto](#9-cómo-arrancar-y-comprobar-el-proyecto)
-10. [Qué falta por hacer](#10-qué-falta-por-hacer)
-11. [Historial de cambios de esta guía](#11-historial-de-cambios-de-esta-guía)
+9. [Paso 4 — Login del administrador (Supabase Auth)](#9-paso-4--login-del-administrador-supabase-auth)
+10. [Cómo arrancar y comprobar el proyecto](#10-cómo-arrancar-y-comprobar-el-proyecto)
+11. [Qué falta por hacer](#11-qué-falta-por-hacer)
+12. [Historial de cambios de esta guía](#12-historial-de-cambios-de-esta-guía)
 
 ---
 
@@ -38,7 +39,7 @@ Hay tres piezas:
 
 ### Cómo se sube un vídeo (el plan completo)
 
-1. El administrador inicia sesión en la zona de administración. *(El login llega en el paso 4.)*
+1. El administrador inicia sesión en la zona de administración. *(Hecho en el paso 4: el login lo hace Supabase Auth, ver sección 9. La pantalla la hará el frontend.)*
 2. Rellena el título, la descripción, el artista, el estilo, el tipo de clase y el branding, y elige el archivo.
 3. El backend le pide a la plataforma un "enlace de subida" y guarda los datos del vídeo en la base de datos. *(Hecho en el paso 5.)*
 4. El navegador sube el archivo **directamente a la plataforma** usando ese enlace. El vídeo no pasa por nuestro servidor, que así no se satura con archivos grandes. *(Lo hará el frontend.)*
@@ -70,6 +71,8 @@ Hay tres piezas:
 | **Playback ID** | Un código público de Mux que sirve para reproducir un vídeo y sacar su miniatura. |
 | **Log** | Un mensaje que el programa escribe en la consola para contar qué ha pasado, por ejemplo un error. |
 | **Webhook** | Un aviso automático que un servicio externo envía a nuestro backend cuando pasa algo (por ejemplo, "el vídeo ya está listo"). |
+| **Token / JWT** | El "pase" que da Supabase Auth al iniciar sesión. Es un texto firmado que dice quién es el usuario y cuándo caduca. Se envía en la cabecera `Authorization: Bearer <token>`. |
+| **MFA / verificación en dos pasos** | Pedir, además de la contraseña, un código de 6 cifras que genera una app del móvil y cambia cada 30 segundos. |
 
 ---
 
@@ -82,7 +85,7 @@ Hay tres piezas:
 | Cómo se sube el archivo | **Directo del navegador a la plataforma** | El servidor no tiene que cargar con archivos de varios GB. |
 | Base de datos | **PostgreSQL en Supabase** | PostgreSQL es una base de datos muy fiable. Supabase nos la da alojada en internet. |
 | Dónde se publica el backend | **Railway** | Un servicio que ejecuta el backend en internet. |
-| Quién sube vídeos | **Un único administrador** | Su usuario y contraseña irán en la configuración (no hace falta una tabla de usuarios). |
+| Quién sube vídeos | **Un único administrador** | Su cuenta está en **Supabase Auth** y la configuración solo guarda su ID. El backend no guarda contraseñas ni tiene tabla de usuarios. *(Cambió en el paso 4: antes iba a ser un login propio, ver 9.2.)* |
 | Plan de Vimeo | **Lo decide el cliente** | Por eso la privacidad de los vídeos será una opción configurable, no algo fijo en el código. Se aplicará cuando se añada Vimeo. |
 
 ### Librerías elegidas
@@ -94,8 +97,8 @@ Hay tres piezas:
 | `asyncpg` | El "conector" que permite a Python hablar con PostgreSQL de forma asíncrona. |
 | `pydantic-settings` | Lee la configuración (variables de entorno y `.env`) y comprueba que no falte nada. |
 | `httpx` | Para hacer peticiones a la API de la plataforma de vídeo. Se eligió en lugar de PyVimeo porque PyVimeo no es asíncrono. Para Mux también se usa httpx directamente, así las dos plataformas se llaman de la misma forma. |
-| `pyjwt` | Para crear y comprobar el "pase" (token) del administrador tras iniciar sesión. |
-| `pwdlib[argon2]` | Para guardar la contraseña cifrada, nunca en texto plano. |
+| `pyjwt[crypto]` | Para comprobar el "pase" (token) que da Supabase Auth cuando el administrador inicia sesión. El extra `[crypto]` se añadió en el paso 4 para las firmas ES256 (ver 9.13). |
+| ~~`pwdlib[argon2]`~~ | Se instaló para guardar cifrada la contraseña de un login propio. Se quitó en el paso 4: las contraseñas las guarda Supabase (ver 9.13). |
 | `ruff` *(solo desarrollo)* | Revisa el estilo del código y lo formatea automáticamente. |
 | `pytest` *(solo desarrollo)* | Ejecuta los tests. |
 
@@ -176,14 +179,14 @@ Datos iniciales:
 
 > La tabla `videos` se cambió en el paso 5 para admitir varias plataformas. El SQL que se ejecutó está en la sección 8.
 
-**Seguridad (RLS):** está activada en todas las tablas sin reglas. Esto bloquea el acceso desde la API pública de Supabase; nuestro backend entra con el usuario de la base de datos y sí tiene acceso.
+**Seguridad (RLS):** está activada en todas las tablas sin reglas. Esto bloquea el acceso desde la API pública de Supabase; nuestro backend entra con el usuario de la base de datos y sí tiene acceso. Además, el rol `anon` (el de la clave publishable) no tiene permisos sobre las tablas (comprobado en el paso 4, ver 9.15).
 
 ### 4.5 Railway
 
 - Se comprobó que Railway puede conectarse a Supabase con un servicio de prueba temporal.
 - Pendiente: borrar ese servicio de prueba, crear un servicio vacío con la variable `DATABASE_URL` y, cuando el backend esté listo, conectar el repositorio.
 
-> ⚠️ No conectar el repositorio a Railway hasta que las rutas de administración estén protegidas con login.
+> Las rutas de administración ya están protegidas con login (paso 4, ver sección 9). Al conectar el repositorio a Railway habrá que poner también `SUPABASE_URL`, `ADMIN_USER_ID` y `ADMIN_REQUIRE_MFA=true` en las variables del servicio.
 
 ---
 
@@ -233,6 +236,8 @@ uv add --dev ruff pytest
 | `--dev` | Las librerías de desarrollo se apuntan aparte: se usan en tu ordenador, pero no se instalan en el servidor. |
 | Carpeta `.venv` | Donde se instalan las librerías. Equivale a `node_modules`. No se sube a git. |
 | Archivo `uv.lock` | Las versiones exactas instaladas, para que todos tengan lo mismo. Equivale a `package-lock.json`. Sí se sube a git. |
+
+> En el paso 4, `pyjwt` pasó a `pyjwt[crypto]` y se quitó `pwdlib[argon2]` (ver 9.13).
 
 ### 5.3 `pyproject.toml`
 
@@ -502,7 +507,7 @@ Dos ideas clave antes de leerlo:
 | 11 | Comprueba que la respuesta tiene el código 200 (que significa "todo bien"). |
 | 12 | Comprueba que el contenido es exactamente `{"status": "ok"}`. |
 
-> `/health/db` no tiene test automático porque necesita la base de datos real. Se comprueba a mano (ver sección 9).
+> `/health/db` no tiene test automático porque necesita la base de datos real. Se comprueba a mano (ver sección 10).
 
 ---
 
@@ -728,7 +733,7 @@ Objetivo: que el administrador pueda **ver, crear, renombrar y borrar** artistas
 
 Los códigos HTTP son números estándar que indican cómo ha ido la petición: los que empiezan por 2 son éxito y los que empiezan por 4 indican un problema con lo que se ha pedido.
 
-> ⚠️ De momento, las rutas `/admin/...` **no están protegidas**: cualquiera que conozca la dirección puede usarlas. Se protegen en el paso 4.
+> ⚠️ De momento, las rutas `/admin/...` **no están protegidas**: cualquiera que conozca la dirección puede usarlas. Se protegen en el paso 4. *(Hecho: ver 9.12.)*
 
 ### 7.2 Archivos nuevos y modificados
 
@@ -1666,7 +1671,7 @@ LOG_LEVEL=INFO
 
 La respuesta pública (`/videos`) **no incluye** datos internos como el estado, el tamaño, si está publicado o los identificadores de la subida y del vídeo en la plataforma. Solo lleva lo que la web necesita para mostrar y reproducir, entre ello `provider` (qué reproductor usar) y `playback_id`.
 
-> ⚠️ Igual que en el paso 3, las rutas `/admin/...` **todavía no están protegidas**. Se protegen en el paso 4.
+> ⚠️ Igual que en el paso 3, las rutas `/admin/...` **todavía no están protegidas**. Se protegen en el paso 4. *(Hecho: ver 9.12.)*
 
 ### 8.6 Archivos nuevos y modificados
 
@@ -3894,7 +3899,7 @@ Remove-Item Env:MUX_TEST_MODE
 
 | Tema | Qué falta | Cuándo |
 |---|---|---|
-| Proteger las rutas | Las rutas `/admin/...` las puede usar cualquiera. | Paso 4 (login) |
+| ~~Proteger las rutas~~ | Hecho en el paso 4: solo el administrador puede usar las rutas `/admin/...` (ver 9.12). | Hecho |
 | Aviso automático de Mux | La opción C de 8.18: una ruta que reciba los avisos de Mux y compruebe que de verdad vienen de Mux. | Paso 6 |
 | Producción | En Railway: las claves de Mux en las variables del servicio, `VIDEO_UPLOAD_CORS_ORIGIN` con la dirección del frontend y `MUX_TEST_MODE=false`. | Paso 6 |
 | Subir desde el navegador | La zona de administración tendrá que subir el archivo al `upload_url`. Para archivos grandes, Mux admite la subida por trozos, que se puede reanudar si se corta. | Frontend |
@@ -3906,7 +3911,1162 @@ Remove-Item Env:MUX_TEST_MODE
 
 ---
 
-## 9. Cómo arrancar y comprobar el proyecto
+## 9. Paso 4 — Login del administrador (Supabase Auth)
+
+Objetivo: que **solo el administrador** pueda usar las rutas `/admin/...`. El público sigue viendo `/catalog` y `/videos` sin iniciar sesión.
+
+### 9.1 Qué se ha construido
+
+- El **login lo hace Supabase Auth**, el servicio de usuarios que ya viene con nuestro proyecto de Supabase. Nuestro backend **no tiene ruta de login** y no ve nunca la contraseña.
+- El backend solo **comprueba el "pase"** (el token) que da Supabase: que sea auténtico, que no haya caducado, que sea del administrador y, si así está configurado, que haya entrado con **verificación en dos pasos** (el código de 6 cifras del móvil).
+- Una ruta nueva, `GET /admin/me`, que dice quién es el administrador del token. Sirve para comprobar que un login funciona.
+- **Todas** las rutas `/admin/...` (catálogo y vídeos) quedan protegidas.
+- En el panel de Supabase: el usuario administrador, el **registro cerrado** (nadie puede crearse una cuenta desde fuera) y la verificación en dos pasos dada de alta.
+
+#### La taquilla y el portero
+
+Una forma fácil de entenderlo:
+
+- **Supabase Auth es la taquilla.** Comprueba el email y la contraseña (y el código del móvil) y entrega una **entrada**: el token.
+- **Nuestro backend es el portero.** No vende entradas: solo mira que la entrada tenga el sello auténtico de Supabase, que sea para este evento, que no esté caducada y que lleve el nombre del administrador.
+
+| # | Quién | Qué pasa |
+|---|---|---|
+| 1 | Zona de administración → Supabase | Envía el email y la contraseña **directamente a Supabase**, no a nuestro backend. |
+| 2 | Supabase | Si son correctos, devuelve un token (`access_token`) que dura 1 hora. Si el administrador tiene la verificación en dos pasos, hay que enviar además el código del móvil para conseguir un token "reforzado" (`aal2`). |
+| 3 | Zona de administración → backend | Llama a `/admin/...` con la cabecera `Authorization: Bearer <token>`. |
+| 4 | Backend | Comprueba el token con la **clave pública** de Supabase (ver 9.8). No necesita ningún secreto. |
+| 5 | Backend | Si todo está bien, ejecuta la ruta. Si no, responde 401, 403 o 503 (tabla de abajo). |
+
+| Situación | Respuesta |
+|---|---|
+| Token válido del administrador | La ruta funciona con normalidad (200, 201, 204…) |
+| Sin token, o token mal formado, caducado, de otro proyecto o firmado con otra clave o con otro método | **401** y la cabecera `WWW-Authenticate: Bearer` |
+| Token válido, pero de otro usuario | **403** `"Admin access required"` |
+| `ADMIN_REQUIRE_MFA=true` y el administrador entró solo con contraseña | **403** `"Two-step verification required"` |
+| El backend no puede descargar las claves públicas de Supabase | **503** y un aviso en la consola |
+
+> **Token / JWT:** el token de Supabase es un **JWT**, un texto largo en tres partes separadas por puntos. La del medio lleva los datos (*claims*): quién es (`sub`), quién lo emitió (`iss`), para quién es (`aud`), cuándo caduca (`exp`) y cómo entró (`aal`). La última es la **firma**: si alguien cambia un solo dato, la firma deja de cuadrar.
+
+### 9.2 Por qué Supabase Auth y no un login propio
+
+Al principio (ver sección 3) el plan era un login propio, con la contraseña del administrador en la configuración. Antes de hacerlo se compararon las dos opciones:
+
+| | Login propio | Supabase Auth |
+|---|---|---|
+| Dónde está la contraseña | En el `.env` y en Railway | Solo en Supabase, cifrada. El backend no la ve nunca. |
+| Protección contra quien prueba contraseñas sin parar | Ninguna; habría que programarla | Incluida |
+| Verificación en dos pasos (código del móvil) | No | Sí, gratis, con cualquier app de códigos |
+| Duración de la sesión | Hay que volver a entrar cuando caduca | El token dura 1 hora, pero la librería del frontend (`supabase-js`) lo renueva sola |
+| Contraseña olvidada | Cambiarla en el `.env` y en Railway | Supabase envía un email |
+| Código en el backend | Ruta de login, crear y comprobar tokens | Solo comprobar tokens |
+| Librerías nuevas | Ninguna | `pyjwt[crypto]` (ver 9.13) |
+
+**Se eligió Supabase Auth** porque es más seguro: el administrador puede subir y borrar los vídeos del cliente, y así no hay contraseñas en el `.env`, hay protección contra ataques y existe la verificación en dos pasos. Además, ya usamos Supabase para la base de datos, así que no se añade ningún servicio nuevo.
+
+**Se acepta solo ES256.** Supabase firma los tokens con una **clave asimétrica** (ES256, "ECC P-256"): Supabase firma con una clave privada que solo tiene él, y cualquiera puede comprobar la firma con la **clave pública**, que Supabase publica en internet. Es el método que recomienda Supabase. El método antiguo (HS256) usa un mismo secreto para firmar y comprobar, y obligaría a guardar ese secreto en el backend.
+
+### 9.3 Configurar Supabase (en el panel)
+
+> Todo esto se hace en el panel web de Supabase, no con archivos del repositorio. Hay que repetirlo en cada proyecto nuevo de Supabase.
+
+#### 9.3.1 Crear el usuario administrador
+
+1. **Authentication → Users → Add user → Create new user.**
+2. **Email:** el del administrador.
+3. **Contraseña:** larga y única (16 caracteres o más), guardada en un gestor de contraseñas. Solo la tiene Supabase: **no** va en el `.env` ni en Railway.
+4. Marcar la casilla de **confirmar el usuario automáticamente** ("Auto Confirm User"). Según la documentación de Supabase, en los proyectos alojados el email tiene que estar confirmado para poder iniciar sesión.
+5. En la lista de *Users*, copiar el **ID** del usuario (un UUID con forma `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`) en `ADMIN_USER_ID` del `.env` (ver 9.4).
+
+> ⚠️ **No crear usuarios con SQL** insertando filas en `auth.users`. Esa tabla la gestiona Supabase y cada usuario necesita más cosas que una fila (la contraseña cifrada, su "identidad"…). Siempre con **Add user**.
+
+#### 9.3.2 Las claves de firma (solo mirar)
+
+En **Project Settings → JWT Keys** (enlace directo: `https://supabase.com/dashboard/project/_/settings/jwt`) se comprobó, **sin tocar nada**, que el proyecto ya firma con ES256:
+
+| Lo que se ve | Qué significa |
+|---|---|
+| **Current: ECC (P-256)** | La clave con la que Supabase firma los tokens nuevos. Es la que comprueba el backend. |
+| **Previous: HS256 (Shared Secret)** | La clave antigua. Ya no firma tokens nuevos. El backend rechaza los tokens HS256. |
+| **Legacy JWT secret (still used)** | La siguen usando las claves de API antiguas `anon` y `service_role`. **No revocarla** ni pulsar "Reveal": el backend no la usa, pero revocarla podría romper esas claves. |
+
+Los identificadores de las claves (el `kid`) no son secretos: van dentro de cada token para saber qué clave lo firmó.
+
+#### 9.3.3 Cerrar el registro
+
+Sin esto, cualquiera que conozca la dirección del proyecto y la clave publishable (que es pública, ver 9.15) podría **crearse una cuenta**. El backend le respondería 403 en las rutas de administración, pero no tiene sentido dejar entrar a desconocidos en la taquilla.
+
+1. **Authentication → Sign In / Providers.**
+2. Desactivar **"Allow new users to sign up"**.
+3. Guardar.
+
+**Qué deja de funcionar y qué no** (comprobado en el código del servidor de Supabase Auth):
+
+| Cómo se crea o se usa una cuenta | Con el registro cerrado |
+|---|---|
+| Alguien desde fuera, con `/auth/v1/signup` | ❌ Error 422 `signup_disabled`: "Signups not allowed for this instance" |
+| El administrador del proyecto, en el panel con **Add user** | ✅ Sigue funcionando |
+| Iniciar sesión con un usuario que ya existe | ✅ Sigue funcionando |
+
+**Quién crea las cuentas:** solo hace falta la del administrador, y la crea quien gestiona el proyecto desde el panel. El público no necesita cuenta. Si algún día la necesitara (por ejemplo, para vídeos de pago), sería una decisión nueva que habría que diseñar.
+
+#### 9.3.4 Verificación en dos pasos (MFA)
+
+**MFA** (*multi-factor authentication*) significa pedir algo más que la contraseña. Aquí es **TOTP**: un código de 6 cifras que cambia cada 30 segundos y que genera una app del móvil (Google Authenticator, Microsoft Authenticator, la de 1Password o Bitwarden…).
+
+- En **Authentication → MFA**, TOTP está **Enabled** (activado por defecto) y admite hasta 10 factores por usuario.
+- **Supabase solo permite el MFA, no lo exige.** Un usuario sin MFA dado de alta recibe un token `aal1` y nadie le pide nada más. **Quien lo exige es nuestro backend**, con `ADMIN_REQUIRE_MFA=true` (ver 9.4).
+- Cada usuario lo da de alta una vez (ver 9.16, prueba 3). Mientras no haya frontend, se hace con PowerShell. Cuando exista, la zona de administración mostrará el código QR o pedirá el código.
+- El panel de **Users** no muestra quién tiene MFA. Para verlo, en el **SQL Editor** (es solo una consulta de lectura):
+
+```sql
+select u.email, f.friendly_name, f.factor_type, f.status, f.created_at
+from auth.mfa_factors f
+join auth.users u on u.id = f.user_id
+order by u.email;
+```
+
+| Columna | Qué significa |
+|---|---|
+| `email` | De qué usuario es. |
+| `friendly_name` | El nombre que se le puso al darlo de alta (por ejemplo, "Admin phone"). |
+| `factor_type` | `totp` para los códigos del móvil. |
+| `status` | `verified` si ya está activo; `unverified` si se empezó a dar de alta y no se terminó. |
+
+> No usar `select *` en esa tabla: tiene una columna `secret` con el secreto de cada app de códigos.
+
+### 9.4 Las variables nuevas de `.env.example`
+
+```env
+# Supabase project URL, without a trailing slash (used to verify admin logins)
+SUPABASE_URL=https://<project-id>.supabase.co
+# Supabase Auth user ID (UUID) of the only administrator (Authentication → Users)
+ADMIN_USER_ID=
+# true (default) = admin routes also require two-step verification (Supabase MFA); false only for local tests
+ADMIN_REQUIRE_MFA=true
+```
+
+| Variable | Qué significa |
+|---|---|
+| `SUPABASE_URL` | La dirección del proyecto de Supabase. El `<project-id>` es el mismo que aparece en `DATABASE_URL` después de `postgres.`. Tiene que empezar por `https://` y **no** llevar nada detrás (ni barra final ni `/auth/v1`); si no, la API no arranca. Es obligatoria. |
+| `ADMIN_USER_ID` | El ID (UUID) del administrador, copiado del panel (ver 9.3.1). Si se pega otra cosa, como un email, la API no arranca. Es obligatoria. |
+| `ADMIN_REQUIRE_MFA` | Si se exige la verificación en dos pasos. Si no se pone, vale `true`. Poner `false` **solo en local**, por comodidad, mientras no haya pantalla de MFA en el frontend. En producción, siempre `true`. |
+
+> Ninguna de las tres es un secreto: el backend ya no guarda ningún secreto del login. Aun así, el `.env` nunca se sube a git.
+
+### 9.5 Archivos nuevos y modificados
+
+```
+src/vimeo_backend/
+├─ auth/                   # NUEVO: el "portero"
+│  ├─ schemas.py           #   la ficha del administrador (capa 2)
+│  ├─ service.py           #   la comprobación del token (capa 4)
+│  ├─ dependencies.py      #   lo que usan las rutas para pedir "solo el administrador"
+│  └─ router.py            #   GET /admin/me (capa 1)
+├─ core/
+│  └─ config.py            # CAMBIA: SUPABASE_URL, ADMIN_USER_ID, ADMIN_REQUIRE_MFA
+├─ catalog/
+│  └─ router.py            # CAMBIA: rutas de administración protegidas
+├─ videos/
+│  └─ router.py            # CAMBIA: rutas de administración protegidas
+└─ main.py                 # CAMBIA: cliente de claves y ruta /admin/me
+tests/
+├─ conftest.py             # CAMBIA: make_settings y un administrador falso
+├─ test_auth.py            # NUEVO
+├─ test_config.py          # CAMBIA: tests de las variables nuevas
+└─ test_video_provider_factory.py  # CAMBIA: usa make_settings
+.env.example               # CAMBIA: variables de Supabase Auth
+pyproject.toml / uv.lock   # CAMBIAN: pyjwt[crypto] y sin pwdlib
+```
+
+> `auth/` tampoco tiene `__init__.py`, igual que `catalog/` y `videos/` (ver la nota de 7.2).
+
+No hay `auth/models.py` (capa 3): los usuarios los guarda Supabase en su propia tabla, `auth.users`. Nuestro backend no la lee.
+
+---
+
+### 9.6 `src/vimeo_backend/core/config.py` — la configuración (CAMBIA)
+
+```python
+1  from functools import lru_cache
+2  from typing import Literal
+3  from uuid import UUID
+4
+5  from pydantic import Field
+6  from pydantic_settings import BaseSettings, SettingsConfigDict
+7
+8
+9  class Settings(BaseSettings):
+10     model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
+11
+12     database_url: str
+13     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+14     video_provider: Literal["mux"] = "mux"
+15     video_upload_cors_origin: str = "*"
+16     mux_token_id: str | None = None
+17     mux_token_secret: str | None = None
+18     mux_test_mode: bool = False
+19     supabase_url: str = Field(pattern=r"^https://[^/\s]+$")
+20     admin_user_id: UUID
+21     admin_require_mfa: bool = True
+22
+23     @property
+24     def async_database_url(self) -> str:
+25         """Return DATABASE_URL using the asyncpg driver required by SQLAlchemy."""
+26         for prefix in ("postgresql://", "postgres://"):
+27             if self.database_url.startswith(prefix):
+28                 return "postgresql+asyncpg://" + self.database_url.removeprefix(prefix)
+29         return self.database_url
+30
+31     @property
+32     def supabase_auth_url(self) -> str:
+33         """Return the Supabase Auth base URL, which is also the `iss` claim of its access tokens."""
+34         return f"{self.supabase_url}/auth/v1"
+35
+36     @property
+37     def supabase_jwks_url(self) -> str:
+38         """Return the URL of the public keys that verify Supabase Auth access tokens."""
+39         return f"{self.supabase_auth_url}/.well-known/jwks.json"
+40
+41
+42 @lru_cache
+43 def get_settings() -> Settings:
+44     return Settings()
+```
+
+Solo se explican las líneas nuevas. El resto está en 5.6 y 8.7.
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 3 | Trae `UUID`, el tipo de los identificadores de usuario de Supabase. |
+| 5 | Trae `Field`, para ponerle una regla a un dato. |
+| 10 | **Nuevo `hide_input_in_errors=True`.** Si un valor no es válido al arrancar, el mensaje de error dice **qué** variable falla, pero **no muestra su valor**. Sin esto, en la consola (y en los logs de Railway) podrían aparecer la `DATABASE_URL` con su contraseña o las claves de Mux. |
+| 19 | `SUPABASE_URL`: obligatoria. `pattern` es una regla: empezar por `https://` y no tener ninguna `/` ni espacios después del dominio. Así, si alguien pega `https://xxx.supabase.co/` o `.../auth/v1`, la API no arranca y se ve enseguida, en vez de fallar más tarde en cada login. |
+| 20 | `ADMIN_USER_ID`: obligatoria y tiene que ser un UUID válido. Pydantic convierte el texto del `.env` en un `UUID`. |
+| 21 | `ADMIN_REQUIRE_MFA`: sí/no. Por defecto `True`: si alguien olvida ponerla, se queda la opción **más segura**. |
+| 31-34 | `supabase_auth_url` monta `https://xxx.supabase.co/auth/v1`. Según la documentación de Supabase, ese mismo texto va dentro de cada token, en `iss` (quién lo emitió). El backend lo usa para rechazar tokens de **otros** proyectos de Supabase. |
+| 36-39 | `supabase_jwks_url` monta la dirección donde Supabase publica sus **claves públicas**: `https://xxx.supabase.co/auth/v1/.well-known/jwks.json`. **JWKS** (*JSON Web Key Set*) es el nombre estándar de esa lista de claves. |
+
+---
+
+### 9.7 `src/vimeo_backend/auth/schemas.py` — la ficha del administrador (NUEVO)
+
+```python
+1 from uuid import UUID
+2
+3 from pydantic import BaseModel
+4
+5
+6 class AdminOut(BaseModel):
+7     user_id: UUID
+8     aal: str
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 6 | `AdminOut` es lo que devuelve la comprobación del token. El nombre `...Out` sigue la convención de `VideoOut`. |
+| 7 | `user_id`: el ID del administrador en Supabase. |
+| 8 | `aal` (*Authenticator Assurance Level*, "nivel de seguridad del login"): `aal1` si entró solo con contraseña, `aal2` si además usó el código del móvil. |
+
+---
+
+### 9.8 `src/vimeo_backend/auth/service.py` — la comprobación del token (NUEVO)
+
+Es la capa 4: la lógica. No sabe nada de HTTP; solo dice si el token es bueno y, si no, **qué** le pasa.
+
+```python
+1  import jwt
+2  from jwt import PyJWKClient
+3  from jwt.exceptions import InvalidTokenError, PyJWKClientConnectionError, PyJWKClientError, PyJWKSetError
+4
+5  from vimeo_backend.auth.schemas import AdminOut
+6  from vimeo_backend.core.config import Settings
+7
+8  SUPABASE_AUDIENCE = "authenticated"
+9  ALLOWED_ALGORITHMS = ["ES256"]
+10 REQUIRED_CLAIMS = ["exp", "iss", "aud", "sub"]
+11
+12
+13 class AuthError(Exception):
+14     """Base error for admin authentication problems."""
+15
+16
+17 class InvalidAccessTokenError(AuthError):
+18     """The token is missing, malformed, expired or not signed by our Supabase project."""
+19
+20
+21 class NotAdminError(AuthError):
+22     """The token is valid, but it does not belong to the administrator."""
+23
+24
+25 class MfaRequiredError(NotAdminError):
+26     """The administrator logged in without the required two-step verification."""
+27
+28
+29 class AuthUnavailableError(AuthError):
+30     """The Supabase public keys could not be loaded."""
+31
+32
+33 def verify_admin_token(token: str, jwks_client: PyJWKClient, settings: Settings) -> AdminOut:
+34     """Check a Supabase Auth access token and return the administrator it belongs to."""
+35     try:
+36         signing_key = jwks_client.get_signing_key_from_jwt(token)
+37         claims = jwt.decode(
+38             token,
+39             signing_key.key,
+40             algorithms=ALLOWED_ALGORITHMS,
+41             audience=SUPABASE_AUDIENCE,
+42             issuer=settings.supabase_auth_url,
+43             options={"require": REQUIRED_CLAIMS},
+44         )
+45     except (PyJWKClientConnectionError, PyJWKSetError) as error:
+46         raise AuthUnavailableError("Could not load the Supabase Auth public keys") from error
+47     except (PyJWKClientError, InvalidTokenError) as error:
+48         raise InvalidAccessTokenError("Invalid or expired access token") from error
+49
+50     if claims["sub"] != str(settings.admin_user_id):
+51         raise NotAdminError("Admin access required")
+52     aal = claims.get("aal", "aal1")
+53     if settings.admin_require_mfa and aal != "aal2":
+54         raise MfaRequiredError("Two-step verification required")
+55     return AdminOut(user_id=claims["sub"], aal=aal)
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1-3 | Traen PyJWT (`jwt`), su cliente de claves públicas (`PyJWKClient`) y los errores que puede lanzar. |
+| 8 | `SUPABASE_AUDIENCE`: el valor de `aud` ("para quién es el token") que Supabase pone en los tokens de los usuarios que han iniciado sesión. |
+| 9 | `ALLOWED_ALGORITHMS`: **solo ES256**. Así se rechazan los tokens firmados con el método antiguo HS256 o con `alg: none` (un truco conocido para colar tokens sin firma). Fijar la lista de métodos aceptados es lo que recomiendan las normas de JWT. |
+| 10 | `REQUIRED_CLAIMS`: el token **tiene que** traer caducidad, emisor, audiencia y usuario. Sin esta opción, PyJWT aceptaría un token **sin** `exp` como si no caducara nunca. |
+| 13-30 | Los 5 errores con nombre, igual que `VideoProviderError` en los vídeos. `AuthError` es el padre de todos. |
+| 25 | `MfaRequiredError` hereda de `NotAdminError` porque los dos casos acaban en 403: la persona está identificada, pero no tiene permiso. |
+| 36 | `get_signing_key_from_jwt` lee el `kid` (el identificador de la clave) de la cabecera del token y busca la clave pública con ese `kid` en la lista de Supabase. |
+| 37-44 | `jwt.decode` comprueba **todo a la vez**: la firma, el método (39-40), que `aud` sea `authenticated` (41), que `iss` sea **nuestro** proyecto (42), que no haya caducado y que estén los datos obligatorios (43). Si todo va bien, devuelve los datos del token (`claims`). |
+| 45-46 | Si no se pudieron **descargar** las claves (sin internet, o Supabase caído o pausado), la culpa no es del usuario: se lanza `AuthUnavailableError`. **Tiene que ir antes** que el siguiente `except`, porque `PyJWKClientConnectionError` es un caso particular de `PyJWKClientError`. `from error` guarda la causa original para el log. |
+| 47-48 | Cualquier otro problema con el token (mal formado, caducado, firma falsa, `kid` desconocido…) es `InvalidAccessTokenError`. El mensaje es **siempre el mismo**, para no darle pistas a un atacante. |
+| 50-51 | El token es auténtico, pero ¿es del administrador? `sub` es el ID del usuario. Supabase lo escribe en minúsculas y con guiones, igual que `str(UUID)`. |
+| 52 | Si el token no trae `aal`, se trata como `aal1` (lo menos seguro). |
+| 53-54 | Solo cuando `ADMIN_REQUIRE_MFA` está activado, se exige `aal2`. |
+| 55 | Todo bien: devuelve la ficha del administrador. |
+
+**Las claves públicas no se descargan en cada petición.** `PyJWKClient` las guarda en memoria 5 minutos (su valor por defecto). Si Supabase cambia de clave, la nueva lleva otro `kid`; al no encontrarlo, PyJWT vuelve a descargar la lista. Lo hace como mucho una vez cada 30 segundos, para que nadie pueda obligarle a descargar sin parar enviando tokens con `kid` inventados.
+
+---
+
+### 9.9 `src/vimeo_backend/auth/dependencies.py` — "solo el administrador" (NUEVO)
+
+Es lo que usan las rutas. Traduce los errores del servicio a respuestas HTTP, como hace el router de vídeos con los errores de la plataforma.
+
+```python
+1  import logging
+2  from typing import Annotated
+3
+4  from fastapi import Depends, HTTPException, Request, status
+5  from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+6  from jwt import PyJWKClient
+7
+8  from vimeo_backend.auth import service
+9  from vimeo_backend.auth.schemas import AdminOut
+10 from vimeo_backend.core.config import Settings, get_settings
+11
+12 logger = logging.getLogger(__name__)
+13
+14 JWKS_TIMEOUT_SECONDS = 5
+15
+16 bearer_scheme = HTTPBearer()
+17
+18
+19 def create_jwks_client(settings: Settings) -> PyJWKClient:
+20     """Create the client that downloads (and caches) the Supabase Auth public keys."""
+21     return PyJWKClient(settings.supabase_jwks_url, timeout=JWKS_TIMEOUT_SECONDS)
+22
+23
+24 def get_jwks_client(request: Request) -> PyJWKClient:
+25     return request.app.state.jwks_client
+26
+27
+28 def require_admin(
+29     credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
+30     jwks_client: Annotated[PyJWKClient, Depends(get_jwks_client)],
+31     settings: Annotated[Settings, Depends(get_settings)],
+32 ) -> AdminOut:
+33     """Let the request through only with a valid access token of the administrator."""
+34     try:
+35         return service.verify_admin_token(credentials.credentials, jwks_client, settings)
+36     except service.InvalidAccessTokenError as error:
+37         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(error), headers={"WWW-Authenticate": "Bearer"}) from None
+38     except service.NotAdminError as error:
+39         raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from None
+40     except service.AuthUnavailableError as error:
+41         logger.warning("Supabase Auth failed: %s (cause: %r)", error, error.__cause__)
+42         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from None
+43
+44
+45 AdminDep = Annotated[AdminOut, Depends(require_admin)]
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 12 | El "registrador" de mensajes de este archivo (ver 8.8). |
+| 14 | `JWKS_TIMEOUT_SECONDS = 5`: si Supabase no responde al pedir las claves, se deja de esperar a los 5 segundos. El valor por defecto de PyJWT es 30, demasiado tiempo con una petición colgada. |
+| 16 | `HTTPBearer()` es la herramienta de FastAPI que lee la cabecera `Authorization: Bearer <token>`. Si falta, responde ella sola **401 "Not authenticated"** con `WWW-Authenticate: Bearer`. Además, hace que aparezca el botón **Authorize** y los candados en `/docs`. |
+| 19-21 | `create_jwks_client` crea el cliente de claves públicas con la dirección de 9.6. **No se conecta todavía**: la primera descarga ocurre con el primer token que haya que comprobar. Se llama una vez, al arrancar (ver 9.11). |
+| 24-25 | `get_jwks_client` entrega a cada petición el cliente creado al arrancar. Es el mismo truco que `get_video_provider` (8.12), y en los tests se sustituye por uno falso. |
+| 28-32 | `require_admin` pide tres cosas a FastAPI: el token (de `HTTPBearer`), el cliente de claves y la configuración. |
+| 28 | Es `def` y no `async def` **a propósito**: la descarga de claves de PyJWT es "bloqueante" (el programa se queda esperando). FastAPI ejecuta las funciones `def` en un hilo aparte, así que esa espera no frena las demás peticiones. |
+| 35 | Llama al servicio. `credentials.credentials` es el token sin la palabra `Bearer`. |
+| 36-37 | Token no válido → **401** con `WWW-Authenticate: Bearer`, la cabecera que pide el estándar HTTP para decir "aquí hace falta un token". `from None` evita que el error interno se mezcle con la respuesta. |
+| 38-39 | No es el administrador, o le falta la verificación en dos pasos → **403**. Como `MfaRequiredError` es un `NotAdminError`, este `except` cubre los dos casos. |
+| 40-42 | Supabase no disponible → se escribe en la consola el aviso **con la causa** (`%r`) y se responde **503** con un mensaje corto. |
+| 45 | `AdminDep` es el atajo para pedir el administrador en una ruta, igual que `SessionDep`. |
+
+---
+
+### 9.10 `src/vimeo_backend/auth/router.py` — `GET /admin/me` (NUEVO)
+
+```python
+1  from fastapi import APIRouter
+2
+3  from vimeo_backend.auth.dependencies import AdminDep
+4  from vimeo_backend.auth.schemas import AdminOut
+5
+6  router = APIRouter(prefix="/admin", tags=["Admin Auth"])
+7
+8
+9  @router.get("/me")
+10 def read_current_admin(admin: AdminDep) -> AdminOut:
+11     """Return the administrator of the access token (useful to check that a login works)."""
+12     return admin
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 6 | Va bajo `/admin`, así la regla es fácil de recordar: **todo lo que empieza por `/admin` necesita ser el administrador**. |
+| 9-12 | Devuelve la ficha del administrador del token, por ejemplo `{"user_id": "…", "aal": "aal2"}`. Sirve para comprobar un login y, más adelante, para que el frontend sepa si la sesión sigue siendo válida. |
+| 10 | Pedir `admin: AdminDep` es lo que protege esta ruta. |
+
+---
+
+### 9.11 Cambios en `src/vimeo_backend/main.py`
+
+```python
+1  from collections.abc import AsyncGenerator
+2  from contextlib import asynccontextmanager
+3
+4  from fastapi import FastAPI
+5  from sqlalchemy import text
+6  from sqlalchemy.ext.asyncio import async_sessionmaker
+7
+8  from vimeo_backend.auth.dependencies import create_jwks_client
+9  from vimeo_backend.auth.router import router as auth_router
+10 from vimeo_backend.catalog.router import admin_router as catalog_admin_router
+11 from vimeo_backend.catalog.router import public_router as catalog_public_router
+12 from vimeo_backend.core.config import get_settings
+13 from vimeo_backend.core.logging_config import configure_logging
+14 from vimeo_backend.db.session import SessionDep, create_engine
+15 from vimeo_backend.videos.providers.factory import open_video_provider
+16 from vimeo_backend.videos.router import admin_router as videos_admin_router
+17 from vimeo_backend.videos.router import public_router as videos_public_router
+18
+19
+20 @asynccontextmanager
+21 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+22     settings = get_settings()
+23     configure_logging(settings.log_level)
+24     engine = create_engine(settings)
+25     app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
+26     app.state.jwks_client = create_jwks_client(settings)
+27     async with open_video_provider(settings) as video_provider:
+28         app.state.video_provider = video_provider
+29         yield
+30     await engine.dispose()
+31
+32
+33 app = FastAPI(title="Vimeo Backend", lifespan=lifespan)
+34
+35 app.include_router(auth_router)
+36 app.include_router(catalog_public_router)
+37 app.include_router(catalog_admin_router)
+38 app.include_router(videos_public_router)
+39 app.include_router(videos_admin_router)
+40
+41
+42 @app.get("/health")
+43 async def health() -> dict[str, str]:
+44     return {"status": "ok"}
+45
+46
+47 @app.get("/health/db")
+48 async def health_db(session: SessionDep) -> dict[str, str]:
+49     await session.execute(text("select 1"))
+50     return {"status": "ok"}
+```
+
+Solo se explican las líneas que cambian respecto a 8.16.
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 8 | Trae `create_jwks_client` (9.9). |
+| 9 | Trae el router de `/admin/me` con el nombre `auth_router`. |
+| 26 | Crea el cliente de claves públicas **una sola vez**, al arrancar, y lo guarda en `app.state`, como la fábrica de sesiones y la plataforma de vídeo. Así se aprovecha la memoria de 5 minutos de las claves. |
+| 35 | Registra `GET /admin/me`. |
+
+---
+
+### 9.12 Proteger las rutas de administración
+
+En `catalog/router.py` y `videos/router.py` cambian las mismas tres cosas:
+
+```python
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from vimeo_backend.auth.dependencies import require_admin
+
+admin_router = APIRouter(prefix="/admin/catalog", tags=["Admin Catalog"], dependencies=[Depends(require_admin)])
+```
+
+```python
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from vimeo_backend.auth.dependencies import require_admin
+
+admin_router = APIRouter(prefix="/admin/videos", tags=["Admin Videos"], dependencies=[Depends(require_admin)])
+```
+
+| Parte | Qué hace y por qué |
+|---|---|
+| `Depends` | Se añade al import de FastAPI. |
+| `require_admin` | El "portero" de 9.9. |
+| `dependencies=[Depends(require_admin)]` | Le dice a FastAPI: "antes de **cualquier** ruta de este grupo, ejecuta `require_admin`". Si falla, la petición se corta ahí con 401 o 403 y la función de la ruta ni se ejecuta. |
+
+**Por qué en el grupo y no ruta a ruta:** es como poner la cerradura en la puerta de la sala y no en cada silla. Si mañana se añade una ruta nueva a `admin_router`, queda protegida sin tener que acordarse. Por eso, en el paso 3, las rutas de administración se separaron en su propio grupo (ver 7.8).
+
+Los grupos públicos (`public_router`) **no se tocan**: `/catalog` y `/videos` siguen abiertos.
+
+---
+
+### 9.13 Librerías: `pyjwt[crypto]` entra y `pwdlib` sale
+
+```powershell
+uv add "pyjwt[crypto]"
+uv remove pwdlib
+```
+
+| Comando | Qué hace y por qué |
+|---|---|
+| `uv add "pyjwt[crypto]"` | `pyjwt` ya estaba desde el paso 2. El extra `[crypto]` instala además `cryptography`, que hace falta para comprobar firmas **ES256**. En `pyproject.toml`, `"pyjwt>=2.15.1"` pasa a `"pyjwt[crypto]>=2.15.1"`. |
+| `uv remove pwdlib` | `pwdlib[argon2]` se instaló en el paso 2 para guardar la contraseña cifrada de un login propio. Con Supabase Auth, las contraseñas las guarda Supabase, así que ya no se usa. Se quitan también `argon2-cffi` y `argon2-cffi-bindings`, que había traído ella. |
+
+> Las librerías se añaden y se quitan **siempre con `uv`**, nunca editando `pyproject.toml` a mano: así `uv.lock` (la lista exacta de versiones) se actualiza a la vez.
+
+---
+
+### 9.14 Tests
+
+En total hay **140 tests**: los 92 del paso 5 más **48 nuevos** (37 en `test_auth.py` y 11 en `test_config.py`). Ninguno se conecta a Supabase.
+
+| Archivo | Qué prueba | Qué se sustituye | Tests |
+|---|---|---|---|
+| `conftest.py` | Nada: prepara piezas para los demás | — | — |
+| `test_config.py` | La configuración (9.6) | Nada | 16 (5 de antes + 11 nuevos) |
+| `test_auth.py` | La comprobación del token y la protección de todas las rutas `/admin` | La descarga de claves de Supabase | 37 |
+| `test_video_provider_factory.py` | Igual que antes (8.17) | Nada | 4 |
+
+**La idea clave de `test_auth.py`:** los tests crean su **propio par de claves** del mismo tipo que las de Supabase (P-256). Con la clave privada hacen de "Supabase falso" y firman tokens; la clave pública se la dan al backend en lugar de la de Supabase. Así se prueba **todo el código real** de PyJWT y del backend, sin internet.
+
+#### `tests/conftest.py` (CAMBIA)
+
+```python
+1  from collections.abc import Callable, Iterator
+2  from typing import Any
+3
+4  import pytest
+5  from fastapi.testclient import TestClient
+6
+7  from vimeo_backend.auth.dependencies import require_admin
+8  from vimeo_backend.auth.schemas import AdminOut
+9  from vimeo_backend.core.config import Settings
+10 from vimeo_backend.db.session import get_session
+11 from vimeo_backend.main import app
+12 from vimeo_backend.videos.providers.factory import get_video_provider
+13
+14 TEST_SETTINGS = {
+15     "database_url": "postgresql://user:pass@host:5432/db",
+16     "supabase_url": "https://test-project.supabase.co",
+17     "admin_user_id": "3f6c1d2e-8a4b-4c5d-9e7f-0a1b2c3d4e5f",
+18 }
+19
+20 TEST_ADMIN = AdminOut(user_id=TEST_SETTINGS["admin_user_id"], aal="aal2")
+21
+22
+23 @pytest.fixture
+24 def make_settings() -> Callable[..., Settings]:
+25     def _make_settings(**overrides: Any) -> Settings:
+26         return Settings(_env_file=None, **{**TEST_SETTINGS, **overrides})
+27
+28     return _make_settings
+29
+30
+31 @pytest.fixture
+32 def client() -> Iterator[TestClient]:
+33     app.dependency_overrides[get_session] = lambda: None
+34     app.dependency_overrides[get_video_provider] = lambda: None
+35     app.dependency_overrides[require_admin] = lambda: TEST_ADMIN
+36     yield TestClient(app)
+37     app.dependency_overrides.clear()
+38
+39
+40 @pytest.fixture
+41 def anyio_backend() -> str:
+42     return "asyncio"
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1-2 | Traen `Callable` y `Any`, para describir la fixture `make_settings`. |
+| 7-9 | **Nuevo:** traen el portero real (`require_admin`), la ficha del administrador y `Settings`. |
+| 14-18 | `TEST_SETTINGS`: los tres valores obligatorios con datos de mentira. `test-project` no existe y el UUID es inventado. |
+| 20 | `TEST_ADMIN`: un administrador de mentira con ese UUID y `aal2`, como si hubiera entrado con verificación en dos pasos. |
+| 23-28 | **Nueva fixture `make_settings`:** crea una configuración de prueba. Desde el paso 4, `SUPABASE_URL` y `ADMIN_USER_ID` son obligatorias, así que **todos** los tests que crean un `Settings` necesitan darlas. Esta fixture las pone una sola vez. |
+| 25 | `**overrides` permite cambiar cualquier valor, por ejemplo `make_settings(log_level="LOUD")`. |
+| 26 | `_env_file=None` hace que **no lea tu `.env`** (ver 8.17). `{**TEST_SETTINGS, **overrides}` junta los valores de prueba con los cambios; si un nombre se repite, gana el cambio. |
+| 35 | **Nuevo:** "cuando una ruta pida al portero, dale directamente este administrador". Los tests del catálogo y de los vídeos llaman a `/admin/...` sin token; sin esta línea, todos darían 401. Así siguen probando lo suyo (crear, editar, borrar…) sin mezclarse con el login. |
+| 37 | `clear()` deshace las tres sustituciones al terminar cada test. |
+
+#### `tests/test_config.py` (CAMBIA)
+
+```python
+1  from collections.abc import Callable
+2  from uuid import UUID
+3
+4  import pytest
+5  from pydantic import ValidationError
+6
+7  from vimeo_backend.core.config import Settings
+8
+9  MakeSettings = Callable[..., Settings]
+10
+11
+12 def test_async_database_url_uses_asyncpg_driver(make_settings: MakeSettings) -> None:
+13     settings = make_settings(database_url="postgresql://user:pass@host:5432/db")
+14
+15     assert settings.async_database_url == "postgresql+asyncpg://user:pass@host:5432/db"
+16
+17
+18 def test_async_database_url_accepts_postgres_scheme(make_settings: MakeSettings) -> None:
+19     settings = make_settings(database_url="postgres://user:pass@host:5432/db")
+20
+21     assert settings.async_database_url == "postgresql+asyncpg://user:pass@host:5432/db"
+22
+23
+24 def test_unknown_video_provider_is_rejected(make_settings: MakeSettings) -> None:
+25     with pytest.raises(ValidationError):
+26         make_settings(video_provider="youtube")
+27
+28
+29 def test_log_level_defaults_to_info(make_settings: MakeSettings) -> None:
+30     settings = make_settings()
+31
+32     assert settings.log_level == "INFO"
+33
+34
+35 def test_unknown_log_level_is_rejected(make_settings: MakeSettings) -> None:
+36     with pytest.raises(ValidationError):
+37         make_settings(log_level="LOUD")
+38
+39
+40 @pytest.mark.parametrize("missing", ["supabase_url", "admin_user_id"])
+41 def test_auth_settings_are_required(missing: str) -> None:
+42     values = {
+43         "database_url": "postgresql://user:pass@host:5432/db",
+44         "supabase_url": "https://test-project.supabase.co",
+45         "admin_user_id": "3f6c1d2e-8a4b-4c5d-9e7f-0a1b2c3d4e5f",
+46     }
+47     del values[missing]
+48
+49     with pytest.raises(ValidationError, match=missing):
+50         Settings(_env_file=None, **values)
+51
+52
+53 @pytest.mark.parametrize(
+54     "url",
+55     [
+56         "http://test-project.supabase.co",
+57         "https://test-project.supabase.co/",
+58         "https://test-project.supabase.co/auth/v1",
+59         "test-project.supabase.co",
+60     ],
+61 )
+62 def test_invalid_supabase_url_is_rejected(make_settings: MakeSettings, url: str) -> None:
+63     with pytest.raises(ValidationError, match="supabase_url"):
+64         make_settings(supabase_url=url)
+65
+66
+67 def test_supabase_auth_urls_are_built_from_project_url(make_settings: MakeSettings) -> None:
+68     settings = make_settings(supabase_url="https://abc.supabase.co")
+69
+70     assert settings.supabase_auth_url == "https://abc.supabase.co/auth/v1"
+71     assert settings.supabase_jwks_url == "https://abc.supabase.co/auth/v1/.well-known/jwks.json"
+72
+73
+74 def test_admin_user_id_is_read_as_uuid(make_settings: MakeSettings) -> None:
+75     settings = make_settings(admin_user_id="3f6c1d2e-8a4b-4c5d-9e7f-0a1b2c3d4e5f")
+76
+77     assert settings.admin_user_id == UUID("3f6c1d2e-8a4b-4c5d-9e7f-0a1b2c3d4e5f")
+78
+79
+80 def test_invalid_admin_user_id_is_rejected(make_settings: MakeSettings) -> None:
+81     with pytest.raises(ValidationError, match="admin_user_id"):
+82         make_settings(admin_user_id="admin@example.com")
+83
+84
+85 def test_admin_require_mfa_defaults_to_true(make_settings: MakeSettings) -> None:
+86     settings = make_settings()
+87
+88     assert settings.admin_require_mfa is True
+89
+90
+91 def test_settings_errors_do_not_show_values(make_settings: MakeSettings) -> None:
+92     with pytest.raises(ValidationError) as error:
+93         make_settings(database_url="postgresql://user:db-password@host:5432/db", supabase_url="not-a-url")
+94
+95     assert "db-password" not in str(error.value)
+96     assert "not-a-url" not in str(error.value)
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1-2 | Traen `Callable` (para `MakeSettings`) y `UUID`. |
+| 9 | `MakeSettings` es un nombre corto para el tipo de la fixture: "una función que devuelve un `Settings`". |
+| 12-37 | Los 5 tests de antes, iguales pero con `make_settings` en lugar de `Settings(...)`. Ya no hace falta escribir la `database_url` en cada uno. |
+| 40 | Se ejecuta 2 veces: una sin `supabase_url` y otra sin `admin_user_id`. |
+| 41-47 | Aquí **no** se usa `make_settings`, porque se quiere **quitar** un valor, no cambiarlo. `del values[missing]` borra el que toca en cada vuelta. |
+| 49-50 | La configuración tiene que fallar, y el mensaje tiene que nombrar la variable que falta (`match=missing`). |
+| 53-64 | Se ejecuta 4 veces: `http` en vez de `https`, con barra final, con `/auth/v1` y sin `https://`. Las cuatro tienen que rechazarse por la regla de la línea 19 de `config.py`. |
+| 67-71 | Las dos direcciones que se montan a partir de `SUPABASE_URL` (9.6, líneas 31-39). |
+| 74-77 | El texto del `.env` se convierte en un `UUID` de verdad. |
+| 80-82 | Un email en lugar de un UUID se rechaza. |
+| 85-88 | Si no se pone `ADMIN_REQUIRE_MFA`, vale `True`. Se usa `is True` y no `== True` porque Ruff lo exige. |
+| 91-96 | **El test de `hide_input_in_errors`:** provoca un error con una contraseña de base de datos inventada (`db-password`) y una `supabase_url` mala, y comprueba que **ninguno de los dos valores** aparece en el mensaje. `as error` guarda el error para revisarlo. Si alguien quitara `hide_input_in_errors=True`, este test fallaría. |
+
+#### `tests/test_video_provider_factory.py` (CAMBIA)
+
+```python
+1  from collections.abc import Callable
+2
+3  import pytest
+4
+5  from vimeo_backend.core.config import Settings
+6  from vimeo_backend.videos.providers.factory import open_video_provider
+7  from vimeo_backend.videos.providers.mux import MuxProvider
+8
+9  pytestmark = pytest.mark.anyio
+10
+11 MakeSettings = Callable[..., Settings]
+12
+13
+14 async def test_open_video_provider_creates_mux_provider(make_settings: MakeSettings) -> None:
+15     settings = make_settings(mux_token_id="id", mux_token_secret="secret")
+16
+17     async with open_video_provider(settings) as provider:
+18         assert isinstance(provider, MuxProvider)
+19         assert provider.name == "mux"
+20
+21
+22 @pytest.mark.parametrize(("token_id", "token_secret"), [(None, "secret"), ("id", None), ("", "")])
+23 async def test_open_video_provider_requires_mux_tokens(
+24     make_settings: MakeSettings, token_id: str | None, token_secret: str | None
+25 ) -> None:
+26     settings = make_settings(mux_token_id=token_id, mux_token_secret=token_secret)
+27
+28     with pytest.raises(RuntimeError, match="MUX_TOKEN_ID"):
+29         async with open_video_provider(settings):
+30             pass
+```
+
+Comprueba lo mismo que en 8.17. Solo cambia que usa `make_settings` (líneas 14-15 y 23-26), por lo que desaparece la constante `DATABASE_URL` y aparece `MakeSettings` (líneas 1 y 11). La definición del segundo test ocupa tres líneas (23-25) porque Ruff la parte al pasar de 120 caracteres.
+
+#### `tests/test_auth.py` (NUEVO)
+
+```python
+1   import time
+2   from collections.abc import Callable, Iterator
+3   from typing import Any
+4
+5   import jwt
+6   import pytest
+7   from cryptography.hazmat.primitives.asymmetric import ec
+8   from fastapi.testclient import TestClient
+9   from jwt import PyJWKClient
+10  from jwt.algorithms import ECAlgorithm
+11  from jwt.exceptions import PyJWKClientConnectionError
+12
+13  from vimeo_backend.auth.dependencies import create_jwks_client, get_jwks_client, require_admin
+14  from vimeo_backend.core.config import Settings, get_settings
+15  from vimeo_backend.main import app
+16
+17  MakeSettings = Callable[..., Settings]
+18
+19  KEY_ID = "test-key"
+20  ADMIN_ID = "3f6c1d2e-8a4b-4c5d-9e7f-0a1b2c3d4e5f"
+21  ISSUER = "https://test-project.supabase.co/auth/v1"
+22  OTHER_USER_ID = "9b2e7c4a-1d3f-4e5a-8b6c-7d8e9f0a1b2c"
+23
+24  PRIVATE_KEY = ec.generate_private_key(ec.SECP256R1())
+25  OTHER_PRIVATE_KEY = ec.generate_private_key(ec.SECP256R1())
+26
+27  ADMIN_ROUTES = [
+28      pytest.param(method.upper(), path, id=f"{method.upper()} {path}")
+29      for path, operations in app.openapi()["paths"].items()
+30      if path.startswith("/admin")
+31      for method in operations
+32  ]
+33
+34
+35  class FakeJWKClient(PyJWKClient):
+36      """JWKS client that returns our test public key instead of calling Supabase."""
+37
+38      def __init__(self) -> None:
+39          super().__init__("https://test-project.supabase.co/auth/v1/.well-known/jwks.json")
+40
+41      def fetch_data(self) -> dict[str, Any]:
+42          public_jwk = ECAlgorithm.to_jwk(PRIVATE_KEY.public_key(), as_dict=True)
+43          return {"keys": [{**public_jwk, "kid": KEY_ID, "alg": "ES256", "use": "sig"}]}
+44
+45
+46  class BrokenJWKClient(FakeJWKClient):
+47      """JWKS client that behaves as if Supabase could not be reached."""
+48
+49      def fetch_data(self) -> dict[str, Any]:
+50          raise PyJWKClientConnectionError("connection refused")
+51
+52
+53  def make_token(*, key: Any = PRIVATE_KEY, algorithm: str = "ES256", kid: str = KEY_ID, **overrides: Any) -> str:
+54      claims = {
+55          "sub": ADMIN_ID,
+56          "iss": ISSUER,
+57          "aud": "authenticated",
+58          "role": "authenticated",
+59          "aal": "aal2",
+60          "exp": int(time.time()) + 3600,
+61          **overrides,
+62      }
+63      claims = {name: value for name, value in claims.items() if value is not None}
+64      return jwt.encode(claims, key, algorithm=algorithm, headers={"kid": kid})
+65
+66
+67  def auth_header(token: str) -> dict[str, str]:
+68      return {"Authorization": f"Bearer {token}"}
+69
+70
+71  @pytest.fixture
+72  def auth_client(client: TestClient, make_settings: MakeSettings) -> Iterator[TestClient]:
+73      app.dependency_overrides[get_settings] = lambda: make_settings()
+74      app.dependency_overrides[get_jwks_client] = FakeJWKClient
+75      del app.dependency_overrides[require_admin]
+76      yield client
+77
+78
+79  def test_admin_token_is_accepted(auth_client: TestClient) -> None:
+80      response = auth_client.get("/admin/me", headers=auth_header(make_token()))
+81
+82      assert response.status_code == 200
+83      assert response.json() == {"user_id": ADMIN_ID, "aal": "aal2"}
+84
+85
+86  def test_missing_token_is_rejected(auth_client: TestClient) -> None:
+87      response = auth_client.get("/admin/me")
+88
+89      assert response.status_code == 401
+90      assert response.headers["WWW-Authenticate"] == "Bearer"
+91
+92
+93  @pytest.mark.parametrize(
+94      "token",
+95      [
+96          pytest.param("not-a-token", id="malformed"),
+97          pytest.param(make_token(exp=int(time.time()) - 60), id="expired"),
+98          pytest.param(make_token(exp=None), id="without-expiry"),
+99          pytest.param(make_token(iss="https://other-project.supabase.co/auth/v1"), id="other-issuer"),
+100         pytest.param(make_token(aud="anon"), id="other-audience"),
+101         pytest.param(make_token(key=OTHER_PRIVATE_KEY), id="wrong-signature"),
+102         pytest.param(make_token(kid="unknown-key"), id="unknown-key-id"),
+103         pytest.param(make_token(key="legacy-shared-secret-of-32-bytes!", algorithm="HS256"), id="hs256"),
+104     ],
+105 )
+106 def test_invalid_token_is_rejected(auth_client: TestClient, token: str) -> None:
+107     response = auth_client.get("/admin/me", headers=auth_header(token))
+108
+109     assert response.status_code == 401
+110     assert response.json() == {"detail": "Invalid or expired access token"}
+111     assert response.headers["WWW-Authenticate"] == "Bearer"
+112
+113
+114 def test_token_of_another_user_is_forbidden(auth_client: TestClient) -> None:
+115     response = auth_client.get("/admin/me", headers=auth_header(make_token(sub=OTHER_USER_ID)))
+116
+117     assert response.status_code == 403
+118     assert response.json() == {"detail": "Admin access required"}
+119
+120
+121 @pytest.mark.parametrize("aal", [pytest.param("aal1", id="password-only"), pytest.param(None, id="without-aal")])
+122 def test_mfa_is_required_by_default(auth_client: TestClient, aal: str | None) -> None:
+123     response = auth_client.get("/admin/me", headers=auth_header(make_token(aal=aal)))
+124
+125     assert response.status_code == 403
+126     assert response.json() == {"detail": "Two-step verification required"}
+127
+128
+129 def test_password_only_login_is_accepted_when_mfa_disabled(
+130     auth_client: TestClient, make_settings: MakeSettings
+131 ) -> None:
+132     app.dependency_overrides[get_settings] = lambda: make_settings(admin_require_mfa=False)
+133
+134     response = auth_client.get("/admin/me", headers=auth_header(make_token(aal="aal1")))
+135
+136     assert response.status_code == 200
+137     assert response.json()["aal"] == "aal1"
+138
+139
+140 def test_unreachable_supabase_returns_503(auth_client: TestClient) -> None:
+141     app.dependency_overrides[get_jwks_client] = BrokenJWKClient
+142
+143     response = auth_client.get("/admin/me", headers=auth_header(make_token()))
+144
+145     assert response.status_code == 503
+146     assert response.json() == {"detail": "Could not load the Supabase Auth public keys"}
+147
+148
+149 def test_jwks_client_uses_project_keys_url(make_settings: MakeSettings) -> None:
+150     jwks_client = create_jwks_client(make_settings())
+151
+152     assert jwks_client.uri == "https://test-project.supabase.co/auth/v1/.well-known/jwks.json"
+153
+154
+155 def test_admin_routes_are_collected() -> None:
+156     assert len(ADMIN_ROUTES) >= 10
+157
+158
+159 @pytest.mark.parametrize(("method", "path"), ADMIN_ROUTES)
+160 def test_admin_routes_require_token(auth_client: TestClient, method: str, path: str) -> None:
+161     response = auth_client.request(method, path)
+162
+163     assert response.status_code == 401
+164     assert response.headers["WWW-Authenticate"] == "Bearer"
+165
+166
+167 @pytest.mark.parametrize(("method", "path"), ADMIN_ROUTES)
+168 def test_admin_routes_reject_other_users(auth_client: TestClient, method: str, path: str) -> None:
+169     response = auth_client.request(method, path, headers=auth_header(make_token(sub=OTHER_USER_ID)))
+170
+171     assert response.status_code == 403
+172     assert response.json() == {"detail": "Admin access required"}
+```
+
+| Línea | Qué hace y por qué |
+|---|---|
+| 1-15 | Traen el reloj (`time`), PyJWT, la librería de claves (`cryptography`), el cliente de pruebas, el cliente de claves real y las piezas del backend. |
+| 19 | `KEY_ID`: el `kid` de nuestra clave de prueba. |
+| 20 | `ADMIN_ID`: el mismo UUID que `TEST_SETTINGS` en `conftest.py`. |
+| 21 | `ISSUER`: el `iss` que esperará el backend con la `SUPABASE_URL` de prueba. |
+| 22 | `OTHER_USER_ID`: un usuario que **no** es el administrador. |
+| 24 | `PRIVATE_KEY`: nuestra clave privada P-256. Con ella hacemos de "Supabase falso". |
+| 25 | `OTHER_PRIVATE_KEY`: la clave de un "falsificador". Sus tokens tienen buena pinta, pero no llevan la firma de "Supabase". |
+| 27-32 | `ADMIN_ROUTES`: la lista de **todas** las rutas que empiezan por `/admin`, sacada de `app.openapi()` (lo mismo que se ve en `/docs`). Por cada ruta y método crea un caso de test, con un nombre como `GET /admin/videos`. Hoy salen 10: `/admin/me`, 3 de catálogo y 6 de vídeos. **Si algún día se añade una ruta `/admin/...` sin proteger, los tests de las líneas 159-172 fallan solos.** |
+| 35-43 | `FakeJWKClient`: un cliente de claves **de verdad** al que solo se le cambia `fetch_data`, la parte que descarga la lista de internet. En su lugar devuelve nuestra clave pública con el `kid` de prueba. |
+| 46-50 | `BrokenJWKClient`: simula que Supabase no responde. |
+| 53-64 | `make_token` fabrica un token como los de Supabase: usuario, emisor, audiencia, rol, `aal2` y caducidad dentro de 1 hora. Con `**overrides` se cambia un dato para cada caso malo. |
+| 63 | Un dato puesto a `None` se **quita** del token. Así se crean el token "sin caducidad" y el token "sin `aal`". |
+| 67-68 | `auth_header` construye la cabecera `Authorization: Bearer ...`. |
+| 71-76 | **Fixture `auth_client`**: parte del `client` de `conftest.py` (sin base de datos ni Mux) y prepara el portero **real**. |
+| 73 | La configuración de prueba. Lleva `lambda:` porque, si se pasara `make_settings` directamente, FastAPI confundiría su `**overrides` con un dato de la petición y respondería 422. |
+| 74 | El cliente de claves falso. |
+| 75 | **Quita el administrador falso** que pone `client` (línea 35 de `conftest.py`). Sin esta línea, estos tests no probarían nada: el portero de mentira dejaría pasar todo. |
+| 79-83 | El caso bueno: el token del administrador da 200 y devuelve su ID y `aal2`. |
+| 86-90 | Sin cabecera: 401 y `WWW-Authenticate: Bearer`. |
+| 93-111 | Se ejecuta 8 veces. Se rechazan con el **mismo** 401 y el mismo mensaje: texto que no es un token, caducado, **sin caducidad**, de **otro proyecto** de Supabase, con otra audiencia, firmado por el falsificador, con un `kid` que Supabase no tiene y firmado con **HS256** (el método antiguo). |
+| 114-118 | Un token auténtico de otro usuario: 403. Está identificado, pero no es el administrador. |
+| 121-126 | Se ejecuta 2 veces. Con la configuración por defecto (MFA exigido), un token `aal1` o un token sin `aal` dan 403 "Two-step verification required". |
+| 129-137 | Con `admin_require_mfa=False`, un token `aal1` sí entra. La línea 132 cambia la configuración **solo para este test**. |
+| 140-146 | Si Supabase no responde: 503. No es culpa del usuario, así que no se responde 401. |
+| 149-152 | El cliente de claves real apunta a la dirección de claves del proyecto. |
+| 155-156 | **El seguro del seguro:** si `ADMIN_ROUTES` saliera vacía, pytest se saltaría los dos tests siguientes y todo parecería en verde. Este test exige al menos 10 rutas. |
+| 159-164 | Se ejecuta 10 veces, una por ruta: **sin token**, 401. Las rutas llevan `{kind}` o `{video_id}` sin rellenar a propósito: el portero actúa antes de mirar nada más, así que la respuesta es 401 y no 422. |
+| 167-172 | Se ejecuta 10 veces: con el token válido de **otro** usuario, 403. Esto demuestra que en cada puerta está **nuestro** portero, y no solo algo que pide "un token cualquiera". |
+
+> **Por qué `app.openapi()` y no `app.routes`:** en la versión de FastAPI del proyecto (0.165), los grupos de rutas incluidos aparecen en `app.routes` envueltos en una pieza interna y sus rutas no se ven. Con `app.routes`, la lista salía vacía y los tests salían "skipped". La lista de OpenAPI es pública y estable.
+
+**Prueba de que los tests vigilan de verdad.** Al preparar el paso se quitó cada protección, una por una, en una copia: comprobar el emisor, exigir la caducidad, exigir el MFA, comprobar el usuario, el error de conexión y la protección del grupo de vídeos. Cada vez fallaron sus tests (por ejemplo, sin la protección de vídeos fallan exactamente 12: 6 rutas × 2 tests).
+
+---
+
+### 9.15 Seguridad: la clave publishable, RLS y los permisos
+
+Para hablar con Supabase Auth (iniciar sesión, la verificación en dos pasos), el frontend usa la **clave publishable** del proyecto, la que empieza por `sb_publishable_`. Está en **Project Settings → API Keys**.
+
+**Es pública por diseño.** Supabase la marca como *"Safe to expose online"*: va dentro de la web y cualquiera puede verla. Lo que protege los datos no es esconderla, sino dos cosas de la base de datos:
+
+| Protección | Qué hace | Cómo se comprobó |
+|---|---|---|
+| **RLS** (*Row Level Security*) | Activada en las 5 tablas (`artists`, `brandings`, `class_types`, `styles` y `videos`) sin reglas: desde la API pública de Supabase no se ve ninguna fila. | En el panel, las 5 tablas tienen RLS activado. |
+| **Permisos (grants)** | El rol `anon` (quien llega con la clave publishable sin iniciar sesión) **no tiene permiso** sobre las tablas. | `GET https://<project-id>.supabase.co/rest/v1/videos` con la clave publishable responde **42501 "permission denied for table videos"**. |
+
+> ⚠️ Ese error 42501 trae una pista (*hint*) que sugiere ejecutar `GRANT SELECT ... TO anon`. **No hacerlo:** abriría las tablas a la API pública. El público ve los vídeos a través de **nuestro** backend (`/videos`), no directamente desde Supabase.
+
+Nuestro backend no se ve afectado: entra con el usuario `postgres` de `DATABASE_URL`, que se salta RLS.
+
+| Clave | ¿Se puede enseñar? |
+|---|---|
+| `sb_publishable_...` | Sí. Va en el frontend. |
+| `sb_secret_...` (y la antigua `service_role`) | **Nunca.** Se salta RLS. El backend no la usa. |
+| El token de un login (`access_token`) | **No.** Quien lo tenga puede actuar como el administrador durante 1 hora. |
+| El secreto TOTP y los códigos del móvil | **No.** |
+
+---
+
+### 9.16 Comprobar el paso 4
+
+```powershell
+uv run ruff check --fix .
+uv run ruff format .
+uv run ruff check .
+uv run pytest
+```
+
+Lo esperado: Ruff sin errores y **140 passed** (los 92 de antes + 48 nuevos, ver 9.14).
+
+#### Prueba 1: la configuración se valida al arrancar
+
+1. Poner `#` delante de `SUPABASE_URL` en el `.env` y arrancar la API. Tiene que fallar con `supabase_url … Field required`, **sin mostrar ningún valor**.
+2. Quitar el `#` y añadir una `/` al final de la dirección. Tiene que fallar con `String should match pattern`.
+3. Dejarla bien, arrancar y abrir http://127.0.0.1:8000/health: `{"status":"ok"}`.
+
+#### Prueba 2: login con contraseña y rutas protegidas
+
+Para esta prueba, `ADMIN_REQUIRE_MFA=false` en el `.env` y la API arrancada. En **otra** ventana de PowerShell, los comandos de uno en uno:
+
+```powershell
+$base = "https://<project-id>.supabase.co"
+$key = "<la clave sb_publishable_...>"
+$email = Read-Host "Email"
+$password = Read-Host "Password" -AsSecureString
+$body = @{ email = $email; password = [System.Net.NetworkCredential]::new("", $password).Password } | ConvertTo-Json
+$login = Invoke-RestMethod -Method Post -Uri "$base/auth/v1/token?grant_type=password" -Headers @{ apikey = $key } -ContentType "application/json" -Body $body
+$login.access_token.Length
+```
+
+| Comando | Qué hace y por qué |
+|---|---|
+| `$base` / `$key` | La dirección del proyecto y la clave publishable (ver 9.15). Las dos son públicas. |
+| `Read-Host "Email"` | Pregunta el email. |
+| `Read-Host "Password" -AsSecureString` | Pregunta la contraseña sin que se vea (salen asteriscos) y sin guardarla en texto plano en la variable ni en el historial. |
+| `$body = ...` | Monta el JSON del login. `[System.Net.NetworkCredential]::new("", $password).Password` saca la contraseña protegida solo en ese momento. |
+| `$login = Invoke-RestMethod ...` | Le pide a **Supabase** (no a nuestro backend) un token. `grant_type=password` significa "con email y contraseña". |
+| `$login.access_token.Length` | Tiene que salir un número grande. Si sale `0` o un error, el login no ha funcionado. |
+
+> En la terminal de VS Code, `Get-Credential` no abre su ventana y deja la variable vacía; por eso se usa `Read-Host`. Si sale un error `NullReferenceException`, alguna variable (como `$key`) está vacía: volver a definirla.
+
+Después:
+
+```powershell
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/admin/videos"
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/admin/videos" -Headers @{ Authorization = "Bearer $($login.access_token)" }
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/videos"
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/admin/me" -Headers @{ Authorization = "Bearer $($login.access_token)" }
+```
+
+| Comando | Lo esperado |
+|---|---|
+| `/admin/videos` sin token | Error **401** "Not authenticated" |
+| `/admin/videos` con el token | La lista de vídeos (aunque esté vacía) |
+| `/videos` | La lista pública, sin errores |
+| `/admin/me` con el token | El `user_id` del administrador y `aal` = `aal1` |
+
+En http://127.0.0.1:8000/docs, las rutas de administración tienen un **candado** y arriba aparece el botón **Authorize**, donde se puede pegar el token para probarlas desde ahí.
+
+#### Prueba 3: la verificación en dos pasos
+
+Hace falta una app de códigos en el móvil. Poner `ADMIN_REQUIRE_MFA=true` en el `.env`, reiniciar la API y hacer el login de la prueba 2. Entonces:
+
+```powershell
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/admin/me" -Headers @{ Authorization = "Bearer $($login.access_token)" }
+```
+
+Lo esperado: **403 "Two-step verification required"**, porque ese token es `aal1`.
+
+**Dar de alta la verificación (solo la primera vez).** Las direcciones y los datos se comprobaron en la especificación oficial de Supabase Auth y en el código de `supabase-js`:
+
+```powershell
+$auth = @{ apikey = $key; Authorization = "Bearer $($login.access_token)" }
+$factor = Invoke-RestMethod -Method Post -Uri "$base/auth/v1/factors" -Headers $auth -ContentType "application/json" -Body (@{ factor_type = "totp"; friendly_name = "Admin phone" } | ConvertTo-Json)
+$factor.totp.secret
+```
+
+| Comando | Qué hace y por qué |
+|---|---|
+| `$auth = ...` | Las dos cabeceras de las peticiones de MFA: la clave publishable ("para el proyecto X") y el token ("soy el usuario que acaba de iniciar sesión"). |
+| `POST /auth/v1/factors` | **Enroll** (alta): crea la verificación, todavía **pendiente de confirmar** (`unverified`). `totp` = códigos basados en el tiempo. `friendly_name` es solo un nombre para reconocerla. |
+| `$factor.totp.secret` | Muestra el **secreto** que comparten la app y Supabase. En la app, elegir "Introducir clave de configuración", pegarlo y elegir el tipo **basado en tiempo**. Guardarlo también en el gestor de contraseñas (sirve si se pierde el móvil). **No compartirlo nunca.** Después, `Clear-Host` limpia la pantalla. |
+
+**Confirmar con un código (la primera vez y en cada login):**
+
+```powershell
+$factorId = $factor.id
+$challenge = Invoke-RestMethod -Method Post -Uri "$base/auth/v1/factors/$factorId/challenge" -Headers $auth -ContentType "application/json" -Body "{}"
+$code = Read-Host "Codigo de 6 cifras"
+$mfa = Invoke-RestMethod -Method Post -Uri "$base/auth/v1/factors/$factorId/verify" -Headers $auth -ContentType "application/json" -Body (@{ challenge_id = $challenge.id; code = $code } | ConvertTo-Json)
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/admin/me" -Headers @{ Authorization = "Bearer $($mfa.access_token)" }
+```
+
+| Comando | Qué hace y por qué |
+|---|---|
+| `$factorId = $factor.id` | El ID de la verificación. En los logins siguientes (sin hacer el alta), es `$factorId = $login.user.factors[0].id`: según la especificación, la respuesta del login incluye las verificaciones del usuario. |
+| `POST .../challenge` | **Challenge** (reto): es como si Supabase dijera "venga, dame un código". El reto caduca al poco tiempo, así que el siguiente paso hay que hacerlo enseguida. |
+| `Read-Host "Codigo de 6 cifras"` | El código que muestra la app en ese momento. |
+| `POST .../verify` | **Verify**: envía el reto y el código. Si es correcto, la verificación queda **activada** (la primera vez) y `$mfa` trae un token **nuevo**, ya con `aal2`. |
+| `/admin/me` con `$mfa.access_token` | Lo esperado: el `user_id` del administrador y `aal` = **`aal2`**. |
+
+> Si `verify` da error (código mal escrito, el código cambió justo al enviarlo o el reto caducó), repetir **solo** el reto y la verificación. No repetir el alta: se crearía una segunda verificación pendiente.
+
+Al terminar, la consulta de 9.3.4 debe mostrar la verificación con `status` = `verified`. Si se quiere seguir trabajando en local solo con contraseña, volver a poner `ADMIN_REQUIRE_MFA=false` en el `.env` (la verificación sigue dada de alta en Supabase).
+
+#### Prueba 4: el registro está cerrado
+
+Con `$base` y `$key` definidos, y **solo con el registro ya cerrado** (ver 9.3.3):
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "$base/auth/v1/signup" -Headers @{ apikey = $key } -ContentType "application/json" -Body (@{ email = "signup-test@example.com"; password = "Test-password-123!" } | ConvertTo-Json)
+```
+
+Lo esperado: error **422** con `error_code` `signup_disabled` y el mensaje "Signups not allowed for this instance". El email es inventado (`example.com` es un dominio reservado para ejemplos).
+
+> ⚠️ Si el registro estuviera abierto, este comando **crearía ese usuario de verdad**. En ese caso, borrarlo en Authentication → Users.
+
+También se puede probar con Postman: `POST` a `https://<project-id>.supabase.co/auth/v1/signup`, con la cabecera `apikey` = la clave `sb_publishable_...` (no el id del proyecto) y el mismo JSON en el cuerpo.
+
+#### Prueba 5: la clave publishable no da acceso a las tablas
+
+```powershell
+Invoke-RestMethod -Uri "$base/rest/v1/videos" -Headers @{ apikey = $key }
+```
+
+Lo esperado: error **42501** "permission denied for table videos" (ver 9.15).
+
+---
+
+### 9.17 Qué queda pendiente del login
+
+| Tema | Qué falta | Cuándo |
+|---|---|---|
+| Pantallas de login y de MFA | La zona de administración tendrá que iniciar sesión con `supabase-js`, mostrar el código QR la primera vez y pedir el código en cada login. Mientras tanto, se hace con PowerShell (9.16). | Frontend |
+| Códigos de recuperación | Códigos de un solo uso por si se pierde el móvil. Aparecen en el código del servidor de Supabase, pero no se ha confirmado que estén disponibles en el proyecto. Hoy cubre ese caso el secreto guardado en el gestor de contraseñas. | Frontend |
+| Varios administradores | Hoy hay **un único** administrador (`ADMIN_USER_ID`). Cambiar de administrador es crear el usuario nuevo y cambiar esa variable. Si hicieran falta varios, habría que cambiarla por una lista de IDs o por un rol. | Si el cliente lo pide |
+| Producción | En Railway: `SUPABASE_URL`, `ADMIN_USER_ID` y `ADMIN_REQUIRE_MFA=true` en las variables del servicio. | Paso 6 |
+| Apagar la Data API | El backend no usa la API automática de Supabase (`/rest/v1`). Apagarla (Integrations → Data API) quitaría una puerta más, pero antes hay que confirmar que no afecta a Supabase Auth. | Paso 6 (opcional) |
+
+---
+
+## 10. Cómo arrancar y comprobar el proyecto
 
 Todos los comandos se ejecutan en la terminal, dentro de la carpeta `vimeo-backend`.
 
@@ -3914,7 +5074,8 @@ Todos los comandos se ejecutan en la terminal, dentro de la carpeta `vimeo-backe
 
 1. Instalar uv: `winget install --id=astral-sh.uv -e` y reiniciar VS Code.
 2. Instalar las librerías del proyecto: `uv sync`.
-3. Copiar `.env.example` como `.env` y rellenar los valores reales: la `DATABASE_URL` y las claves de Mux, `MUX_TOKEN_ID` y `MUX_TOKEN_SECRET` (ver sección 8). Sin las claves de Mux, la API no arranca.
+3. Copiar `.env.example` como `.env` y rellenar los valores reales: la `DATABASE_URL`, las claves de Mux `MUX_TOKEN_ID` y `MUX_TOKEN_SECRET` (ver sección 8), y `SUPABASE_URL` y `ADMIN_USER_ID` (ver 9.4). Si falta alguna, la API no arranca. En local se puede poner `ADMIN_REQUIRE_MFA=false` para entrar solo con contraseña.
+4. Si el proyecto de Supabase es nuevo, hacer antes la configuración del panel (ver 9.3): crear el administrador, cerrar el registro y dar de alta la verificación en dos pasos.
 
 ### Comandos del día a día
 
@@ -3935,12 +5096,13 @@ Todos los comandos se ejecutan en la terminal, dentro de la carpeta `vimeo-backe
 | http://127.0.0.1:8000/health/db | `{"status":"ok"}` si la conexión con Supabase funciona |
 | http://127.0.0.1:8000/catalog | Las 4 listas del catálogo (artistas, estilos, tipos de clase y brandings) |
 | http://127.0.0.1:8000/videos | Los vídeos que ve el público: solo los listos y publicados |
-| http://127.0.0.1:8000/admin/videos | Todos los vídeos, en cualquier estado (de momento sin login) |
-| http://127.0.0.1:8000/docs | La documentación interactiva de la API, donde se pueden probar las rutas |
+| http://127.0.0.1:8000/admin/me | Sin token: `{"detail":"Not authenticated"}`. Con el token del administrador: su `user_id` y su `aal` (ver 9.16) |
+| http://127.0.0.1:8000/admin/videos | Todos los vídeos, en cualquier estado. Necesita el token del administrador |
+| http://127.0.0.1:8000/docs | La documentación interactiva de la API, donde se pueden probar las rutas. Para las de administración (con candado), pegar el token en el botón **Authorize** |
 
 ---
 
-## 10. Qué falta por hacer
+## 11. Qué falta por hacer
 
 En la tabla, los pasos aparecen en el orden en que se hacen. El paso 5 se hizo antes que el 4.
 
@@ -3948,18 +5110,19 @@ En la tabla, los pasos aparecen en el orden en que se hacen. El paso 5 se hizo a
 |---|---|---|
 | 3 | Modelos de las tablas y gestión del catálogo (crear, renombrar y borrar artistas, estilos, tipos de clase y branding) | Hecho |
 | 5 | Vídeos con Mux: preparar la subida, consultar su estado, editar, borrar, listar para el público y mensajes de error en la consola | Hecho |
-| 4 | Login del administrador y protección de las rutas de administración | Siguiente |
-| — | Plantilla base: un repositorio reutilizable con la configuración y la estructura de este backend | Pendiente |
+| 4 | Login del administrador con Supabase Auth, verificación en dos pasos y protección de las rutas de administración | Hecho |
+| — | Plantilla base: un repositorio reutilizable con la configuración y la estructura de este backend | Siguiente |
 | 6 | Publicación en Railway y aviso automático de Mux cuando un vídeo está listo (webhook) | Pendiente |
 | — | Frontend público y zona de administración | Pendiente (sin diseño) |
 | — | Añadir Vimeo como segunda plataforma de vídeo | Pendiente |
 
 ---
 
-## 11. Historial de cambios de esta guía
+## 12. Historial de cambios de esta guía
 
 | Fecha | Cambio |
 |---|---|
 | 2026-12-02 | Primera versión: decisiones de diseño, herramientas, Supabase/Railway y paso 2. |
 | 2026-12-04 | Paso 3 (modelos y gestión del catálogo), apartado "Aplicación del patrón de 4 capas al proyecto" y `line-length` a 120. |
 | 2026-12-16 | Paso 5 (vídeos con Mux, plataforma de vídeo intercambiable y mensajes de error en la consola). Se actualizan las secciones 1, 2, 3 y 4.4, las notas de 5.5, 5.6, 5.8 y 7.5, y las secciones de arrancar y de lo que falta. |
+| 2026-12-21 | Paso 4 (login del administrador con Supabase Auth, verificación en dos pasos y rutas de administración protegidas). Se actualizan las secciones 1, 2, 3, 4.4, 4.5, 5.2 y 8.20, las notas de 7.1 y 8.5, y las secciones de arrancar y de lo que falta. Las antiguas secciones 9, 10 y 11 pasan a ser 10, 11 y 12. |
