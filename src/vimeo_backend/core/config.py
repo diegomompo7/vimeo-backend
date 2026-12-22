@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     mux_token_id: str | None = None
     mux_token_secret: str | None = None
     mux_test_mode: bool = False
+    mux_webhook_secret: SecretStr | None = None
     supabase_url: str = Field(pattern=r"^https://[^/\s]+$")
     admin_user_id: UUID
     admin_require_mfa: bool = True

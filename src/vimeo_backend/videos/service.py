@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Mapping, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vimeo_backend.catalog.schemas import CatalogKind
@@ -60,6 +60,28 @@ async def refresh_status(session: AsyncSession, provider: VideoProvider, video_i
     await _sync_with_provider(video, provider)
     await session.commit()
     await session.refresh(video)
+    return video
+
+
+async def sync_from_webhook(
+    session: AsyncSession, provider: VideoProvider, upload_id: str | None, video_id: str | None
+) -> Video | None:
+    """Update the video a platform notification is about, asking the platform for its real state."""
+    conditions = []
+    if video_id is not None:
+        conditions.append(Video.provider_video_id == video_id)
+    if upload_id is not None:
+        conditions.append(Video.provider_upload_id == upload_id)
+    if not conditions:
+        return None
+
+    query = select(Video).where(Video.provider == provider.name, or_(*conditions)).with_for_update()
+    video = (await session.scalars(query)).first()
+    if video is None:
+        return None
+
+    await _sync_with_provider(video, provider)
+    await session.commit()
     return video
 
 

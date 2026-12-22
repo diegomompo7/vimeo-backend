@@ -103,6 +103,15 @@ async def test_get_state_when_asset_errored() -> None:
     assert state == ProviderVideoState(status=VideoStatus.ERROR, video_id="as1")
 
 
+async def test_get_state_when_asset_was_deleted() -> None:
+    responses = {("GET", "/video/v1/assets/as1"): httpx.Response(404, json={"error": {"type": "not_found"}})}
+    provider = make_provider(responses, [])
+
+    state = await provider.get_state(upload_id="up1", video_id="as1")
+
+    assert state == ProviderVideoState(status=VideoStatus.ERROR, video_id="as1")
+
+
 async def test_get_state_without_ids_raises() -> None:
     provider = make_provider({}, [])
 

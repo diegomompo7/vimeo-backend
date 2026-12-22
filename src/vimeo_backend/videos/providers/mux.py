@@ -46,7 +46,9 @@ class MuxProvider:
                 return ProviderVideoState(status=VideoStatus.UPLOADING)
             video_id = upload["asset_id"]
 
-        asset = await self._request("GET", f"/video/v1/assets/{video_id}")
+        asset = await self._request("GET", f"/video/v1/assets/{video_id}", allow_not_found=True)
+        if not asset:
+            return ProviderVideoState(status=VideoStatus.ERROR, video_id=video_id)
         return _asset_to_state(asset)
 
     async def update_title(self, video_id: str, title: str) -> None:

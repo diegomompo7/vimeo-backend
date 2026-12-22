@@ -1,11 +1,14 @@
+import json
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from vimeo_backend.auth.dependencies import require_admin
+from vimeo_backend.core.config import Settings, get_settings
 from vimeo_backend.db.session import SessionDep
 from vimeo_backend.videos import service
+from vimeo_backend.videos.providers import mux_webhook
 from vimeo_backend.videos.providers.base import VideoProviderError
 from vimeo_backend.videos.providers.factory import VideoProviderDep
 from vimeo_backend.videos.schemas import (
@@ -21,10 +24,13 @@ logger = logging.getLogger(__name__)
 
 public_router = APIRouter(prefix="/videos", tags=["Videos"])
 admin_router = APIRouter(prefix="/admin/videos", tags=["Admin Videos"], dependencies=[Depends(require_admin)])
+webhook_router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 
 PROVIDER_UNAVAILABLE = "Video platform is not available"
 VIDEO_NOT_FOUND = "Video not found"
 PROVIDER_MISMATCH = "Video belongs to another platform"
+WEBHOOK_NOT_CONFIGURED = "Webhook is not configured"
+INVALID_SIGNATURE = "Invalid webhook signature"
 
 
 def _provider_unavailable(error: VideoProviderError) -> HTTPException:
@@ -111,5 +117,36 @@ async def delete_video(video_id: int, session: SessionDep, provider: VideoProvid
         raise HTTPException(status.HTTP_404_NOT_FOUND, VIDEO_NOT_FOUND) from None
     except service.ProviderMismatchError:
         raise HTTPException(status.HTTP_409_CONFLICT, PROVIDER_MISMATCH) from None
+    except VideoProviderError as error:
+        raise _provider_unavailable(error) from None
+
+
+@webhook_router.post("/mux", status_code=status.HTTP_204_NO_CONTENT)
+async def receive_mux_webhook(
+    request: Request,
+    session: SessionDep,
+    provider: VideoProviderDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    if settings.mux_webhook_secret is None:
+        logger.warning("Mux webhook received but MUX_WEBHOOK_SECRET is not set")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED)
+
+    body = await request.body()
+    secret = settings.mux_webhook_secret.get_secret_value()
+    if not mux_webhook.verify_signature(body, request.headers.get("Mux-Signature"), secret):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_SIGNATURE)
+
+    try:
+        event = json.loads(body)
+    except ValueError:
+        return
+    video_ids = mux_webhook.extract_video_ids(event)
+    if video_ids is None:
+        return
+
+    upload_id, video_id = video_ids
+    try:
+        await service.sync_from_webhook(session, provider, upload_id, video_id)
     except VideoProviderError as error:
         raise _provider_unavailable(error) from None

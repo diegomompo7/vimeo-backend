@@ -19,6 +19,9 @@ class FakeResult:
     def all(self) -> list[object]:
         return self.rows
 
+    def first(self) -> object | None:
+        return self.rows[0] if self.rows else None
+
 
 class FakeSession:
     def __init__(self, rows: list[object]) -> None:
@@ -189,6 +192,66 @@ async def test_refresh_status_rejects_video_from_another_provider() -> None:
 async def test_refresh_status_of_missing_video_raises() -> None:
     with pytest.raises(service.VideoNotFoundError):
         await service.refresh_status(FakeSession([]), FakeProvider(), 99)
+
+
+async def test_sync_from_webhook_saves_provider_state_even_for_final_status() -> None:
+    video = saved_video(provider_video_id="as1", status="ready")
+    session = FakeSession([video])
+    provider = FakeProvider(ProviderVideoState(status=VideoStatus.ERROR, video_id="as1"))
+
+    result = await service.sync_from_webhook(session, provider, upload_id="up1", video_id="as1")
+
+    assert result is video
+    assert provider.calls == [("get_state", "up1", "as1")]
+    assert video.status == VideoStatus.ERROR
+    assert session.commits == 1
+    sql = to_sql(session.queries[0])
+    assert "videos.provider = 'mux'" in sql
+    assert "videos.provider_video_id = 'as1' OR videos.provider_upload_id = 'up1'" in sql
+    assert sql.endswith("FOR UPDATE")
+
+
+async def test_sync_from_webhook_searches_only_by_known_ids() -> None:
+    session = FakeSession([saved_video()])
+    provider = FakeProvider(ProviderVideoState(status=VideoStatus.PROCESSING, video_id="as1"))
+
+    await service.sync_from_webhook(session, provider, upload_id="up1", video_id=None)
+
+    sql = to_sql(session.queries[0])
+    assert "videos.provider_upload_id = 'up1'" in sql
+    assert "provider_video_id =" not in sql
+
+
+async def test_sync_from_webhook_ignores_unknown_video() -> None:
+    session = FakeSession([])
+    provider = FakeProvider()
+
+    result = await service.sync_from_webhook(session, provider, upload_id="up9", video_id="as9")
+
+    assert result is None
+    assert provider.calls == []
+    assert session.commits == 0
+
+
+async def test_sync_from_webhook_without_ids_does_not_query() -> None:
+    session = FakeSession([saved_video()])
+
+    result = await service.sync_from_webhook(session, FakeProvider(), upload_id=None, video_id=None)
+
+    assert result is None
+    assert session.queries == []
+
+
+async def test_sync_from_webhook_does_not_save_when_provider_fails() -> None:
+    video = saved_video()
+    session = FakeSession([video])
+    provider = FakeProvider(error=VideoProviderError("Mux is down"))
+
+    with pytest.raises(VideoProviderError):
+        await service.sync_from_webhook(session, provider, upload_id="up1", video_id=None)
+
+    assert video.status == "uploading"
+    assert session.commits == 0
 
 
 async def test_list_admin_videos_syncs_only_pending_videos_of_current_provider() -> None:
