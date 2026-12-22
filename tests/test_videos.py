@@ -1,10 +1,17 @@
+import hashlib
+import hmac
+import json
 import logging
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
 
+from vimeo_backend.core.config import Settings, get_settings
+from vimeo_backend.main import app
 from vimeo_backend.videos import service
 from vimeo_backend.videos.models import Video
 from vimeo_backend.videos.providers.base import VideoProviderError
@@ -325,3 +332,99 @@ def test_provider_error_is_logged(
             "Video platform failed: Mux responded 404 to PATCH /video/v1/assets/as1 (cause: None)",
         )
     ]
+
+
+WEBHOOK_SECRET = "test-webhook-secret"
+ASSET_READY_EVENT = {
+    "type": "video.asset.ready",
+    "object": {"type": "asset", "id": "as1"},
+    "data": {"id": "as1", "upload_id": "up1"},
+}
+
+
+def signed_headers(body: bytes, secret: str = WEBHOOK_SECRET) -> dict[str, str]:
+    timestamp = str(int(time.time()))
+    signature = hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
+    return {"Mux-Signature": f"t={timestamp},v1={signature}", "Content-Type": "application/json"}
+
+
+@pytest.fixture
+def webhook_secret(make_settings: Callable[..., Settings]) -> None:
+    app.dependency_overrides[get_settings] = lambda: make_settings(mux_webhook_secret=WEBHOOK_SECRET)
+
+
+@pytest.fixture
+def webhook_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str | None, str | None]]:
+    calls: list[tuple[str | None, str | None]] = []
+
+    async def fake_sync_from_webhook(
+        session: object, provider: object, upload_id: str | None, video_id: str | None
+    ) -> None:
+        calls.append((upload_id, video_id))
+
+    monkeypatch.setattr(service, "sync_from_webhook", fake_sync_from_webhook)
+    return calls
+
+
+@pytest.mark.usefixtures("webhook_secret")
+def test_mux_webhook_syncs_the_video(client: TestClient, webhook_calls: list[tuple[str | None, str | None]]) -> None:
+    body = json.dumps(ASSET_READY_EVENT).encode()
+
+    response = client.post("/webhooks/mux", content=body, headers=signed_headers(body))
+
+    assert response.status_code == 204
+    assert webhook_calls == [("up1", "as1")]
+
+
+@pytest.mark.usefixtures("webhook_secret")
+@pytest.mark.parametrize("secret", [None, "another-secret"])
+def test_mux_webhook_rejects_missing_or_wrong_signature(
+    client: TestClient, webhook_calls: list[tuple[str | None, str | None]], secret: str | None
+) -> None:
+    body = json.dumps(ASSET_READY_EVENT).encode()
+    headers = {"Content-Type": "application/json"} if secret is None else signed_headers(body, secret)
+
+    response = client.post("/webhooks/mux", content=body, headers=headers)
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid webhook signature"}
+    assert webhook_calls == []
+
+
+@pytest.mark.usefixtures("webhook_secret")
+@pytest.mark.parametrize("body", [b'{"type": "video.asset.track.ready", "data": {"id": "tr1"}}', b"not json"])
+def test_mux_webhook_ignores_other_events(
+    client: TestClient, webhook_calls: list[tuple[str | None, str | None]], body: bytes
+) -> None:
+    response = client.post("/webhooks/mux", content=body, headers=signed_headers(body))
+
+    assert response.status_code == 204
+    assert webhook_calls == []
+
+
+def test_mux_webhook_without_secret_is_unavailable(
+    client: TestClient,
+    make_settings: Callable[..., Settings],
+    webhook_calls: list[tuple[str | None, str | None]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app.dependency_overrides[get_settings] = lambda: make_settings()
+    body = json.dumps(ASSET_READY_EVENT).encode()
+
+    response = client.post("/webhooks/mux", content=body, headers=signed_headers(body))
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Webhook is not configured"}
+    assert webhook_calls == []
+    assert "MUX_WEBHOOK_SECRET is not set" in caplog.text
+
+
+@pytest.mark.usefixtures("webhook_secret")
+def test_mux_webhook_asks_for_retry_when_provider_fails(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "sync_from_webhook", raise_error(VideoProviderError("Mux is down")))
+    body = json.dumps(ASSET_READY_EVENT).encode()
+
+    response = client.post("/webhooks/mux", content=body, headers=signed_headers(body))
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "Video platform is not available"}

@@ -94,3 +94,13 @@ def test_settings_errors_do_not_show_values(make_settings: MakeSettings) -> None
 
     assert "db-password" not in str(error.value)
     assert "not-a-url" not in str(error.value)
+
+
+def test_mux_webhook_secret_is_optional_and_hidden(make_settings: MakeSettings) -> None:
+    assert make_settings().mux_webhook_secret is None
+
+    settings = make_settings(mux_webhook_secret="whsec-value")
+
+    assert settings.mux_webhook_secret is not None
+    assert settings.mux_webhook_secret.get_secret_value() == "whsec-value"
+    assert "whsec-value" not in repr(settings)
