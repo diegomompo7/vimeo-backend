@@ -5353,7 +5353,7 @@ Un aviso real tiene más campos (fechas, entorno, etc.). Este es un resumen con 
 
 | Caso | Respuesta | Por qué esa respuesta |
 |---|---|---|
-| Railway no tiene `MUX_WEBHOOK_SECRET` | **503** "Webhook is not configured" y un aviso en el log | No es 2xx, así que Mux **reintenta** durante 24 h. En cuanto se pone el secreto, los reintentos funcionan y no se pierde ningún aviso |
+| Railway no tiene `MUX_WEBHOOK_SECRET`, o la tiene vacía | **503** "Webhook is not configured" y un aviso en el log | No es 2xx, así que Mux **reintenta** durante 24 h. En cuanto se pone el secreto, los reintentos funcionan y no se pierde ningún aviso |
 | Sin cabecera `Mux-Signature`, firma falsa o caducada | **400** "Invalid webhook signature" | Viene de alguien que no es Mux. No se toca nada |
 | Firma buena, pero el cuerpo no es JSON | **204** | Es de Mux y repetirlo no lo arreglaría. Con un error, Mux reintentaría 24 h para nada |
 | Firma buena, evento que no nos interesa | **204** | Igual |
@@ -5368,7 +5368,7 @@ Un aviso real tiene más campos (fechas, entorno, etc.). Este es un resumen con 
 | Archivo | Cambio | Qué hace |
 |---|---|---|
 | `src/vimeo_backend/core/config.py` | CAMBIA (L5 y L19) | Nueva variable `MUX_WEBHOOK_SECRET` |
-| `src/vimeo_backend/videos/providers/mux_webhook.py` | **NUEVO** | Comprobar la firma y sacar los ids del aviso |
+| `src/vimeo_backend/videos/providers/mux_webhook.py` | **NUEVO** | Comprobar la firma (con un error con nombre propio si falla) y sacar los ids del aviso |
 | `src/vimeo_backend/videos/providers/mux.py` | CAMBIA (L49-51) | Si el asset ya no existe en Mux, el estado es `error` |
 | `src/vimeo_backend/videos/service.py` | CAMBIA (L4 y L66-85) | Nueva función `sync_from_webhook` |
 | `src/vimeo_backend/videos/router.py` | CAMBIA (L1, L5, L8, L11, L27, L32-33 y L124-152) | Nueva ruta `POST /webhooks/mux` |
@@ -5377,10 +5377,12 @@ Un aviso real tiene más campos (fechas, entorno, etc.). Este es un resumen con 
 | `.gitignore` | CAMBIA (L12-13) | Deja subir `.vscode/tasks.json` |
 | `.vscode/tasks.json` | **NUEVO en git** | La tarea de VS Code (Ruff + tests) |
 | `.github/workflows/ci.yml` | **NUEVO** | El CI de GitHub Actions |
-| `tests/test_mux_webhook.py` | **NUEVO** | 22 tests de la firma y de los eventos |
-| `tests/test_config.py`, `tests/test_mux_provider.py`, `tests/test_video_service.py`, `tests/test_videos.py` | CAMBIAN | 14 tests nuevos |
+| `tests/test_mux_webhook.py` | **NUEVO** | 24 tests de la firma y de los eventos |
+| `tests/test_config.py`, `tests/test_mux_provider.py`, `tests/test_video_service.py`, `tests/test_videos.py` | CAMBIAN | 15 tests nuevos |
 
 No hay cambios en la base de datos: el webhook usa las columnas que ya existían.
+
+> Después de publicar el paso 6 se hicieron dos cambios más en estos mismos archivos: el arreglo del secreto vacío (paso 6.5) y la reorganización de la comprobación de la firma (paso 6.6). Se cuentan en 10.21. Los bloques de código de esta sección ya muestran la versión final.
 
 ---
 
@@ -5415,17 +5417,17 @@ Solo se explican las líneas nuevas (el resto está en 5.6, 8.7 y 9.6).
 | Línea | Qué hace | Por qué así y qué pasaría si no |
 |---|---|---|
 | 5 | Añade `SecretStr` a lo que se trae de Pydantic. | Sin él, la línea 19 fallaría al cargar el archivo (`NameError`) y la app no arrancaría. |
-| 19 | `mux_webhook_secret`: lee la variable `MUX_WEBHOOK_SECRET`. `SecretStr` es un texto "con candado": si se imprime la configuración, sale `**********` en vez del valor. Para leerlo de verdad hay que pedirlo a propósito con `.get_secret_value()` (ver 10.11, línea 136). `\| None = None` la hace **opcional**. | **Por qué `SecretStr`:** si un día alguien escribe la configuración en un log, el secreto no aparece. Con un `str` normal, saldría entero en Railway. **Por qué opcional:** en local no hay webhook (Mux no puede llegar a `127.0.0.1`), y los tests de GitHub no tienen secretos. Si fuera obligatoria, la app no arrancaría sin ella. Sin secreto, la ruta responde 503 (ver 10.5.5). |
+| 19 | `mux_webhook_secret`: lee la variable `MUX_WEBHOOK_SECRET`. `SecretStr` es un texto "con candado": si se imprime la configuración, sale `**********` en vez del valor. Para leerlo de verdad hay que pedirlo a propósito con `.get_secret_value()` (ver 10.8, líneas 23 y 25). `\| None = None` la hace **opcional**. | **Por qué `SecretStr`:** si un día alguien escribe la configuración en un log, el secreto no aparece. Con un `str` normal, saldría entero en Railway. **Por qué opcional:** en local no hay webhook (Mux no puede llegar a `127.0.0.1`), y los tests de GitHub no tienen secretos. Si fuera obligatoria, la app no arrancaría sin ella. Sin secreto, la ruta responde 503 (ver 10.5.5). |
 
 Ejemplo:
 
 | `MUX_WEBHOOK_SECRET` en el `.env` o en Railway | `settings.mux_webhook_secret` | Al imprimirlo | `POST /webhooks/mux` |
 |---|---|---|---|
 | (la línea no está) | `None` | `None` | 503 |
-| `MUX_WEBHOOK_SECRET=` (la línea está, pero vacía) | `SecretStr('')`, **no** `None` | `SecretStr('')` | Comprueba la firma con un secreto **vacío** |
+| `MUX_WEBHOOK_SECRET=` (la línea está, pero vacía) | `SecretStr('')`, **no** `None` | `SecretStr('')` | 503, igual que sin la línea (ver 10.8, línea 23) |
 | `whsec-ejemplo` | `SecretStr` | `SecretStr('**********')` | Comprueba la firma |
 
-> ⚠️ **La línea vacía no es lo mismo que no tenerla.** Pydantic solo pone `None` si la variable no existe. Con `MUX_WEBHOOK_SECRET=` vacía, el secreto es un texto vacío, y cualquiera podría firmar un aviso con ese secreto vacío. En Railway no pasa (tiene el valor real) y en local tampoco (la prueba local dio 503, así que el `.env` no tiene esa línea), pero el comentario de `.env.example` dice lo contrario. Está apuntado para arreglar (ver 10.20).
+> ⚠️ **Para Pydantic, la línea vacía no es lo mismo que no tenerla.** Solo pone `None` si la variable no existe. Con `MUX_WEBHOOK_SECRET=` vacía, el secreto es un texto vacío. Por eso `verify_signature` trata los dos casos igual: sin secreto o con el secreto vacío, "no configurado" (ver 10.8, línea 23). Al principio solo se miraba el `None`, y con la línea vacía se comprobaba la firma con un secreto vacío, que cualquiera puede calcular. Se arregló en el paso 6.5 (ver 10.21).
 
 ---
 
@@ -5441,93 +5443,138 @@ Archivo `src/vimeo_backend/videos/providers/mux_webhook.py`, completo:
 3  import time
 4  from typing import Any
 5
-6  SIGNATURE_TOLERANCE_SECONDS = 300
-7  ASSET_EVENTS = {"video.asset.created", "video.asset.ready", "video.asset.errored", "video.asset.deleted"}
-8  UPLOAD_EVENTS = {"video.upload.asset_created", "video.upload.errored", "video.upload.cancelled"}
-9
-10
-11 def verify_signature(body: bytes, header: str | None, secret: str, now: float | None = None) -> bool:
-12     """Check the Mux-Signature header: an HMAC-SHA256 of "<timestamp>.<raw body>" made with the webhook secret."""
-13     if not header:
-14         return False
+6  from pydantic import SecretStr
+7
+8  SIGNATURE_TOLERANCE_SECONDS = 300
+9  ASSET_EVENTS = {"video.asset.created", "video.asset.ready", "video.asset.errored", "video.asset.deleted"}
+10 UPLOAD_EVENTS = {"video.upload.asset_created", "video.upload.errored", "video.upload.cancelled"}
+11
+12
+13 class WebhookNotConfiguredError(Exception):
+14     """The webhook secret is missing or empty, so no signature can be trusted."""
 15
-16     timestamp = ""
-17     signatures: list[str] = []
-18     for part in header.split(","):
-19         key, _, value = part.strip().partition("=")
-20         if key == "t":
-21             timestamp = value
-22         elif key == "v1":
-23             signatures.append(value)
-24     if not (timestamp.isascii() and timestamp.isdigit()) or not signatures:
-25         return False
-26
-27     current_time = time.time() if now is None else now
-28     if abs(current_time - int(timestamp)) > SIGNATURE_TOLERANCE_SECONDS:
-29         return False
-30
-31     expected = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
-32     return any(hmac.compare_digest(expected.encode(), signature.encode()) for signature in signatures)
+16
+17 class InvalidWebhookSignatureError(Exception):
+18     """The Mux-Signature header is missing, malformed, too old or does not match."""
+19
+20
+21 def verify_signature(body: bytes, header: str | None, secret: SecretStr | None, now: float | None = None) -> None:
+22     """Raise unless the Mux-Signature header is valid for this body and webhook secret."""
+23     if secret is None or not secret.get_secret_value():
+24         raise WebhookNotConfiguredError
+25     if not _signature_matches(body, header, secret.get_secret_value(), now):
+26         raise InvalidWebhookSignatureError
+27
+28
+29 def _signature_matches(body: bytes, header: str | None, secret: str, now: float | None) -> bool:
+30     """Check the Mux-Signature header: an HMAC-SHA256 of "<timestamp>.<raw body>" made with the webhook secret."""
+31     if not header:
+32         return False
 33
-34
-35 def extract_video_ids(event: Any) -> tuple[str | None, str | None] | None:
-36     """Return (upload id, asset id) of the video an event is about, or None if the event does not matter to us."""
-37     if not isinstance(event, dict) or not isinstance(event.get("data"), dict):
-38         return None
-39     data = event["data"]
-40     if event.get("type") in ASSET_EVENTS:
-41         return _text_or_none(data.get("upload_id")), _text_or_none(data.get("id"))
-42     if event.get("type") in UPLOAD_EVENTS:
-43         return _text_or_none(data.get("id")), _text_or_none(data.get("asset_id"))
-44     return None
-45
-46
-47 def _text_or_none(value: object) -> str | None:
-48     return value if isinstance(value, str) and value else None
+34     timestamp = ""
+35     signatures: list[str] = []
+36     for part in header.split(","):
+37         key, _, value = part.strip().partition("=")
+38         if key == "t":
+39             timestamp = value
+40         elif key == "v1":
+41             signatures.append(value)
+42     if not (timestamp.isascii() and timestamp.isdigit()) or not signatures:
+43         return False
+44
+45     current_time = time.time() if now is None else now
+46     if abs(current_time - int(timestamp)) > SIGNATURE_TOLERANCE_SECONDS:
+47         return False
+48
+49     expected = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+50     return any(hmac.compare_digest(expected.encode(), signature.encode()) for signature in signatures)
+51
+52
+53 def extract_video_ids(event: Any) -> tuple[str | None, str | None] | None:
+54     """Return (upload id, asset id) of the video an event is about, or None if the event does not matter to us."""
+55     if not isinstance(event, dict) or not isinstance(event.get("data"), dict):
+56         return None
+57     data = event["data"]
+58     if event.get("type") in ASSET_EVENTS:
+59         return _text_or_none(data.get("upload_id")), _text_or_none(data.get("id"))
+60     if event.get("type") in UPLOAD_EVENTS:
+61         return _text_or_none(data.get("id")), _text_or_none(data.get("asset_id"))
+62     return None
+63
+64
+65 def _text_or_none(value: object) -> str | None:
+66     return value if isinstance(value, str) and value else None
 ```
 
-#### Líneas 1-8: herramientas y constantes
+#### Líneas 1-10: herramientas y constantes
 
 | Línea | Qué hace | Por qué así y qué pasaría si no |
 |---|---|---|
 | 1-2 | `hashlib` (la receta SHA-256) y `hmac` (firmar con un secreto y comparar firmas). | Vienen con Python: no hay que instalar nada. |
 | 3 | `time`, para saber la hora actual. | Hace falta para el margen de 5 minutos. |
-| 4 | `Any`: "cualquier tipo". | El aviso viene de fuera y puede traer cualquier cosa (ver línea 35). |
-| 6 | `SIGNATURE_TOLERANCE_SECONDS = 300`: 5 minutos. | Es el margen que usan las librerías oficiales de Mux. Con un margen enorme, un aviso robado se podría reenviar días después. Con uno muy pequeño, una pequeña diferencia de reloj entre Mux y Railway haría rechazar avisos buenos. |
-| 7 | `ASSET_EVENTS`: los 4 eventos de vídeo (*asset*) que nos importan. | Es un `set` (conjunto): preguntar "¿está este evento?" es directo. Si no se listaran, no se sabría qué avisos ignorar. |
-| 8 | `UPLOAD_EVENTS`: los 3 eventos de subida que nos importan. | Van aparte porque en ellos los ids vienen en otros campos (ver líneas 40-43). |
+| 4 | `Any`: "cualquier tipo". | El aviso viene de fuera y puede traer cualquier cosa (ver línea 53). |
+| 6 | `SecretStr`, el texto "con candado" de Pydantic (ver 10.7). | `verify_signature` recibe el secreto tal como está en la configuración. Pydantic ya es parte del proyecto: no se instala nada. |
+| 8 | `SIGNATURE_TOLERANCE_SECONDS = 300`: 5 minutos. | Es el margen que usan las librerías oficiales de Mux. Con un margen enorme, un aviso robado se podría reenviar días después. Con uno muy pequeño, una pequeña diferencia de reloj entre Mux y Railway haría rechazar avisos buenos. |
+| 9 | `ASSET_EVENTS`: los 4 eventos de vídeo (*asset*) que nos importan. | Es un `set` (conjunto): preguntar "¿está este evento?" es directo. Si no se listaran, no se sabría qué avisos ignorar. |
+| 10 | `UPLOAD_EVENTS`: los 3 eventos de subida que nos importan. | Van aparte porque en ellos los ids vienen en otros campos (ver líneas 58-61). |
 
-#### Líneas 11-32: `verify_signature`, comprobar la firma
+#### Líneas 13-18: los dos errores con nombre propio
 
-Recibe el cuerpo **tal cual llegó** (`bytes`), la cabecera `Mux-Signature` (o `None` si no vino), el secreto y, solo en los tests, una hora fija (`now`). Devuelve `True` o `False`.
+| Línea | Qué es | Por qué así y qué pasaría si no |
+|---|---|---|
+| 13-14 | `WebhookNotConfiguredError`: no hay secreto, o está vacío. | Es el mismo patrón que el resto del proyecto: la comprobación lanza un error con nombre propio y la ruta lo traduce a un código HTTP (aquí, 503; ver 10.11). Igual que `VideoNotFoundError` en `service.py` (ver 8.14). |
+| 17-18 | `InvalidWebhookSignatureError`: la firma falta, está mal formada, ha caducado o no coincide. | Con dos errores distintos, la ruta puede responder 503 o 400. Con uno solo no podría distinguirlos. |
+
+Son clases vacías, con solo su explicación: el texto que ve quien llama lo pone la ruta, con sus constantes (ver 10.11, líneas 32-33).
+
+#### Líneas 21-26: `verify_signature`, la puerta de entrada
+
+Recibe el cuerpo **tal cual llegó** (`bytes`), la cabecera `Mux-Signature` (o `None` si no vino), el secreto de la configuración (`SecretStr` o `None`) y, solo en los tests, una hora fija (`now`). **No devuelve nada:** si todo está bien, termina sin más; si algo falla, lanza uno de los dos errores.
+
+| Línea | Qué hace | Por qué así y qué pasaría si no |
+|---|---|---|
+| 23-24 | Si no hay secreto (`None`) o está vacío → `WebhookNotConfiguredError`. | **Va primero:** sin secreto no tiene sentido mirar la firma. **El orden `None` → vacío importa:** si el secreto es `None`, Python no evalúa lo que va después del `or`; al revés, `None.get_secret_value()` daría error. **Sin la parte "vacío"**, un `.env` con `MUX_WEBHOOK_SECRET=` comprobaría las firmas con un secreto vacío, que cualquiera puede calcular (ver 10.7). |
+| 25-26 | Saca el secreto en claro, a propósito, y se lo pasa a `_signature_matches`. Si la firma no es buena → `InvalidWebhookSignatureError`. | El secreto sigue "con candado" hasta este momento: ni la ruta ni nadie más lo ve en claro. |
+
+#### Líneas 29-50: `_signature_matches`, el cálculo de la firma
+
+Es el cálculo de siempre. Recibe el secreto ya en texto y devuelve `True` o `False`. El `_` del principio del nombre indica que solo se usa dentro de este archivo (la llama la línea 25), igual que `_text_or_none`.
 
 Siguiendo el ejemplo de 10.5.2 con la cabecera `t=1800000000,v1=4a2e…a53b`:
 
 | Línea | Qué hace | Con el ejemplo | Por qué así y qué pasaría si no |
 |---|---|---|---|
-| 13-14 | Sin cabecera (o vacía) → `False`. | Hay cabecera: sigue. | Una petición de un desconocido sin firma se rechaza antes de hacer nada más. |
-| 16-17 | Prepara dónde guardar la hora (`timestamp`) y la lista de firmas. | `""` y `[]` | Es una **lista** porque la cabecera podría traer varias firmas `v1`. |
-| 18 | Parte la cabecera por las comas. | `["t=1800000000", "v1=4a2e…a53b"]` | |
-| 19 | En cada trozo, quita espacios (`strip`) y lo parte por el **primer** `=` (`partition`). | `key="t"`, `value="1800000000"` | `partition` nunca falla: si no hay `=`, `value` queda vacío. Con `split("=")` y un trozo sin `=`, el programa daría error y respondería 500. |
-| 20-23 | Si la clave es `t`, guarda la hora. Si es `v1`, añade la firma a la lista. Cualquier otra se ignora. | `timestamp="1800000000"`, `signatures=["4a2e…a53b"]` | Ignorar claves desconocidas permite que Mux añada otras en el futuro (por ejemplo, un `v2`) sin rompernos. |
-| 24-25 | La hora tiene que ser **solo cifras normales (0-9)** y tiene que haber al menos una firma. Si no → `False`. | Cumple. | `isdigit()` solo acepta también cifras "raras" como `²` o `٣`, con las que `int()` (línea 28) daría error y la respuesta sería 500. Por eso se pide además `isascii()`. |
-| 27 | La hora actual: la real o, en los tests, la fija. | En el test, `1800000000`. | Con una hora fija, los tests dan siempre el mismo resultado, sea cual sea el día en que se ejecuten. |
-| 28-29 | Si la diferencia entre la hora del aviso y la actual es de más de 300 segundos (hacia atrás **o hacia delante**: `abs`) → `False`. | Diferencia 0: sigue. | Sin esto, un aviso auténtico robado se podría reenviar para siempre (ataque de **repetición**). |
-| 31 | Calcula la firma que **debería** traer: HMAC-SHA256 de `hora.cuerpo` con nuestro secreto, en hexadecimal. | `4a2e6bcf…a53b` | Se usa el cuerpo **original en bytes**. Si se usara el JSON ya leído y vuelto a escribir, cambiarían espacios u orden y la firma nunca coincidiría. |
-| 32 | `True` si **alguna** de las firmas recibidas coincide. La comparación es con `hmac.compare_digest` y en bytes (`.encode()`). | Coincide → `True`. | **`compare_digest`** tarda lo mismo acierte o falle. Un `==` normal se para en el primer carácter distinto, y midiendo tiempos un atacante podría adivinar la firma carácter a carácter (ataque de **tiempo**). **En bytes** porque `compare_digest` da error con textos que llevan caracteres no ingleses, como `ñ` (respondería 500); en bytes, simplemente no coinciden. |
+| 31-32 | Sin cabecera (o vacía) → `False`. | Hay cabecera: sigue. | Una petición de un desconocido sin firma se rechaza antes de hacer nada más. |
+| 34-35 | Prepara dónde guardar la hora (`timestamp`) y la lista de firmas. | `""` y `[]` | Es una **lista** porque la cabecera podría traer varias firmas `v1`. |
+| 36 | Parte la cabecera por las comas. | `["t=1800000000", "v1=4a2e…a53b"]` | |
+| 37 | En cada trozo, quita espacios (`strip`) y lo parte por el **primer** `=` (`partition`). | `key="t"`, `value="1800000000"` | `partition` nunca falla: si no hay `=`, `value` queda vacío. Con `split("=")` y un trozo sin `=`, el programa daría error y respondería 500. |
+| 38-41 | Si la clave es `t`, guarda la hora. Si es `v1`, añade la firma a la lista. Cualquier otra se ignora. | `timestamp="1800000000"`, `signatures=["4a2e…a53b"]` | Ignorar claves desconocidas permite que Mux añada otras en el futuro (por ejemplo, un `v2`) sin rompernos. |
+| 42-43 | La hora tiene que ser **solo cifras normales (0-9)** y tiene que haber al menos una firma. Si no → `False`. | Cumple. | `isdigit()` solo acepta también cifras "raras" como `²` o `٣`, con las que `int()` (línea 46) daría error y la respuesta sería 500. Por eso se pide además `isascii()`. |
+| 45 | La hora actual: la real o, en los tests, la fija. | En el test, `1800000000`. | Con una hora fija, los tests dan siempre el mismo resultado, sea cual sea el día en que se ejecuten. |
+| 46-47 | Si la diferencia entre la hora del aviso y la actual es de más de 300 segundos (hacia atrás **o hacia delante**: `abs`) → `False`. | Diferencia 0: sigue. | Sin esto, un aviso auténtico robado se podría reenviar para siempre (ataque de **repetición**). |
+| 49 | Calcula la firma que **debería** traer: HMAC-SHA256 de `hora.cuerpo` con nuestro secreto, en hexadecimal. | `4a2e6bcf…a53b` | Se usa el cuerpo **original en bytes**. Si se usara el JSON ya leído y vuelto a escribir, cambiarían espacios u orden y la firma nunca coincidiría. |
+| 50 | `True` si **alguna** de las firmas recibidas coincide. La comparación es con `hmac.compare_digest` y en bytes (`.encode()`). | Coincide → `True`. | **`compare_digest`** tarda lo mismo acierte o falle. Un `==` normal se para en el primer carácter distinto, y midiendo tiempos un atacante podría adivinar la firma carácter a carácter (ataque de **tiempo**). **En bytes** porque `compare_digest` da error con textos que llevan caracteres no ingleses, como `ñ` (respondería 500); en bytes, simplemente no coinciden. |
 
-#### Líneas 35-44: `extract_video_ids`, de qué vídeo habla el aviso
+Resumen de lo que hace `verify_signature` en cada caso:
+
+| Secreto | Cabecera | Resultado |
+|---|---|---|
+| `None` o vacío | Cualquiera, incluso una firmada con el secreto vacío | `WebhookNotConfiguredError` |
+| `test-webhook-secret` | Ninguna, mal formada, caducada o con otra firma | `InvalidWebhookSignatureError` |
+| `test-webhook-secret` | `t=…,v1=…` correcta | Nada: la firma es buena |
+
+#### Líneas 53-62: `extract_video_ids`, de qué vídeo habla el aviso
 
 Devuelve una pareja `(id de la subida, id del asset)`, o `None` si el aviso no nos interesa.
 
 | Línea | Qué hace | Por qué así y qué pasaría si no |
 |---|---|---|
-| 35 | Recibe `Any`, no un diccionario. | El aviso es JSON de fuera: podría ser una lista, un texto o un número. La función tiene que aguantar cualquier cosa sin romperse. |
-| 37-38 | Si el aviso no es un diccionario, o no tiene `data` o `data` no es un diccionario → `None`. | Sin esto, `event["data"]` o `data.get(...)` darían error (500) con un aviso raro, y Mux reintentaría 24 horas. |
-| 40-41 | Evento de asset: la subida está en `data.upload_id` y el asset en `data.id`. | El orden de la respuesta es siempre **(subida, asset)**, venga de donde venga. |
-| 42-43 | Evento de subida: la subida está en `data.id` y el asset en `data.asset_id`. | Mismos nombres, distinto significado: por eso hay dos ramas. Si se usara `data.id` como asset en un evento de subida, se buscaría el vídeo por un id equivocado. |
-| 44 | Cualquier otro tipo de evento → `None`. | La ruta responderá 204 sin hacer nada. |
-| 47-48 | `_text_or_none`: devuelve el valor solo si es un texto con algo dentro. Si no, `None`. | Si Mux enviara un número, una lista o `""`, no se usaría para buscar en la base de datos. |
+| 53 | Recibe `Any`, no un diccionario. | El aviso es JSON de fuera: podría ser una lista, un texto o un número. La función tiene que aguantar cualquier cosa sin romperse. |
+| 55-56 | Si el aviso no es un diccionario, o no tiene `data` o `data` no es un diccionario → `None`. | Sin esto, `event["data"]` o `data.get(...)` darían error (500) con un aviso raro, y Mux reintentaría 24 horas. |
+| 58-59 | Evento de asset: la subida está en `data.upload_id` y el asset en `data.id`. | El orden de la respuesta es siempre **(subida, asset)**, venga de donde venga. |
+| 60-61 | Evento de subida: la subida está en `data.id` y el asset en `data.asset_id`. | Mismos nombres, distinto significado: por eso hay dos ramas. Si se usara `data.id` como asset en un evento de subida, se buscaría el vídeo por un id equivocado. |
+| 62 | Cualquier otro tipo de evento → `None`. | La ruta responderá 204 sin hacer nada. |
+| 65-66 | `_text_or_none`: devuelve el valor solo si es un texto con algo dentro. Si no, `None`. | Si Mux enviara un número, una lista o `""`, no se usaría para buscar en la base de datos. |
 
 Ejemplos (los mismos que comprueban los tests de 10.16):
 
@@ -5694,14 +5741,14 @@ Archivo `src/vimeo_backend/videos/router.py`, líneas 124-152:
 128     provider: VideoProviderDep,
 129     settings: Annotated[Settings, Depends(get_settings)],
 130 ) -> None:
-131     if settings.mux_webhook_secret is None:
-132         logger.warning("Mux webhook received but MUX_WEBHOOK_SECRET is not set")
-133         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED)
-134
-135     body = await request.body()
-136     secret = settings.mux_webhook_secret.get_secret_value()
-137     if not mux_webhook.verify_signature(body, request.headers.get("Mux-Signature"), secret):
-138         raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_SIGNATURE)
+131     body = await request.body()
+132     try:
+133         mux_webhook.verify_signature(body, request.headers.get("Mux-Signature"), settings.mux_webhook_secret)
+134     except mux_webhook.WebhookNotConfiguredError:
+135         logger.warning("Mux webhook received but MUX_WEBHOOK_SECRET is not set")
+136         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED) from None
+137     except mux_webhook.InvalidWebhookSignatureError:
+138         raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_SIGNATURE) from None
 139
 140     try:
 141         event = json.loads(body)
@@ -5721,25 +5768,28 @@ Archivo `src/vimeo_backend/videos/router.py`, líneas 124-152:
 | Línea | Qué hace | Por qué así y qué pasaría si no |
 |---|---|---|
 | 124 | Ruta `POST /webhooks/mux`. Si todo va bien, responde **204** (sin cuerpo). | Mux solo necesita un 2xx. **Ojo:** es `HTTP_204_NO_CONTENT`. Con una errata (por ejemplo `HTTP_2024_NO_CONTENT`), Python no puede cargar el archivo y la app entera no arranca (ver 10.19). |
-| 126 | `request`: la petición tal cual. | Para leer el cuerpo en bytes (línea 135) y la cabecera (línea 137). Si se declarara un modelo de Pydantic, FastAPI leería y transformaría el JSON, y se perderían los bytes exactos que firmó Mux. |
+| 126 | `request`: la petición tal cual. | Para leer el cuerpo en bytes (línea 131) y la cabecera (línea 133). Si se declarara un modelo de Pydantic, FastAPI leería y transformaría el JSON, y se perderían los bytes exactos que firmó Mux. |
 | 127-128 | La sesión de la base de datos y la plataforma de vídeo, como en las demás rutas. | |
 | 129 | La configuración, pedida como **dependencia**. | Así los tests pueden poner una configuración con o sin secreto (`dependency_overrides`, ver 10.16). |
-| 131-133 | Sin secreto configurado: escribe un aviso en el log y responde **503**. | **503 y no 204:** Mux reintenta y no se pierde nada mientras se configura. **El log:** sin él, el problema solo se vería en el panel de Mux. En Railway sale como `WARNING ... MUX_WEBHOOK_SECRET is not set` (ver 10.3). |
-| 135 | Lee el cuerpo en **bytes**. | Es lo que firmó Mux (ver 10.8, línea 31). |
-| 136 | Saca el valor del secreto, ahora sí, a propósito. | `SecretStr` solo lo da con `.get_secret_value()` (ver 10.7). |
-| 137-138 | Si la firma no es válida → **400**. | Se comprueba **antes** de leer el JSON: de un desconocido no se procesa nada, ni siquiera su contenido. |
+| 131 | Lee el cuerpo en **bytes**. | Es lo que firmó Mux (ver 10.8, línea 49). |
+| 132-133 | Pide a `verify_signature` (10.8) que compruebe el secreto y la firma. Le pasa el secreto tal cual está en la configuración (`SecretStr` o `None`). | La ruta no saca el secreto en claro: eso lo hace `verify_signature` solo cuando lo necesita. Se comprueba **antes** de leer el JSON: de un desconocido no se procesa nada, ni siquiera su contenido. |
+| 134-136 | Error "no configurado" (sin secreto o vacío): escribe un aviso en el log y responde **503**. | **503 y no 204:** Mux reintenta y no se pierde nada mientras se configura. **El log:** sin él, el problema solo se vería en el panel de Mux. En Railway sale como `WARNING ... MUX_WEBHOOK_SECRET is not set` (ver 10.3). |
+| 137-138 | Error de firma → **400**. | Un desconocido no puede cambiar nada. |
+| 136 y 138 | `from None`, como en el resto del router. | Sin él, el error de la respuesta llevaría pegado el error interno ("During handling of the above exception…"), que solo es ruido. |
 | 140-143 | Lee el JSON. Si no es JSON válido, termina con 204. | `ValueError` es el error de `json.loads` con un texto que no es JSON. Viene de Mux (la firma es buena) y reintentarlo no lo arreglaría. Sin el `try`, la respuesta sería 500 y Mux reintentaría 24 horas. |
 | 144-146 | Saca los ids. Si el evento no interesa → 204. | |
 | 148 | Separa la pareja en dos variables. | `video_id` aquí es el id del **asset** de Mux, no nuestro id. |
 | 149-150 | Actualiza el vídeo (ver 10.10). | |
 | 151-152 | Si Mux no responde al preguntarle → **502** y log, con la misma función que el resto de rutas (`_provider_unavailable`, línea 36). | 502 no es 2xx, así que Mux **reintentará**: cuando Mux vuelva a responder, el vídeo se actualizará. |
 
+> **El patrón de las líneas 132-138** es el mismo de todas las rutas del proyecto: la comprobación vive fuera de la ruta y lanza errores con nombre propio, y la ruta solo los traduce a HTTP con `try/except`. Por ejemplo, `CatalogItemInUseError` → 409 en el catálogo (ver 7.7 y 7.8) o `VideoNotFoundError` → 404 en los vídeos. Al principio, esta ruta comprobaba el secreto y la firma con `if`; se cambió en el paso 6.6 (ver 10.21).
+
 Recorrido con el aviso `video.asset.ready` del vídeo 7 (Railway con secreto):
 
 | Línea | Qué pasa |
 |---|---|
-| 131 | Hay secreto: sigue. |
-| 135-138 | Cabecera `t=…,v1=…` válida: sigue. |
+| 131 | Lee el cuerpo. |
+| 133 | Hay secreto y la cabecera `t=…,v1=…` es válida: `verify_signature` no lanza nada y sigue. |
 | 141 | `event = {"type": "video.asset.ready", "data": {"id": "as1", "upload_id": "up1", …}}` |
 | 144 | `video_ids = ("up1", "as1")` |
 | 150 | `sync_from_webhook(..., "up1", "as1")` → pregunta a Mux → guarda `ready` |
@@ -5791,8 +5841,8 @@ Archivo `.env.example`, líneas 10-15:
 
 | Línea | Qué hace | Por qué así y qué pasaría si no |
 |---|---|---|
-| 12 | Comentario: de dónde sale el valor y qué pasa si está vacío. | Quien prepare un `.env` nuevo sabe dónde encontrar el secreto. La parte "empty = 503" hoy no es cierta con la línea vacía (ver 10.7). |
-| 13 | `MUX_WEBHOOK_SECRET=` **vacía**. | En local no hace falta: Mux no puede llegar a `127.0.0.1`. El valor real solo está en Railway. **Nunca** se escribe el valor real en `.env.example`, porque ese archivo sí se sube a git. **Ojo:** hoy, si se copia esta línea vacía al `.env`, la ruta no responde 503 como dice el comentario (ver el aviso de 10.7). |
+| 12 | Comentario: de dónde sale el valor y qué pasa si está vacío. | Quien prepare un `.env` nuevo sabe dónde encontrar el secreto. "empty = 503" vale tanto para la línea vacía como para no tenerla (ver 10.7). |
+| 13 | `MUX_WEBHOOK_SECRET=` **vacía**. | En local no hace falta: Mux no puede llegar a `127.0.0.1`. El valor real solo está en Railway. **Nunca** se escribe el valor real en `.env.example`, porque ese archivo sí se sube a git. Si se copia esta línea vacía al `.env`, la ruta responde 503, como dice el comentario. |
 
 > Cada comentario va **justo encima de su variable**. Si el de `LOG_LEVEL` (línea 14) quedara encima de `MUX_WEBHOOK_SECRET`, quien leyera el archivo pensaría que describe la variable equivocada.
 
@@ -5936,13 +5986,13 @@ En **Settings** del servicio `vimeo-backend` se activó **Wait for CI**. Desde e
 uv run pytest
 ```
 
-Lo esperado: **176 passed** (los 140 de antes + 36 nuevos).
+Lo esperado: **179 passed** (los 140 de antes + 39 nuevos). Al cerrar el paso 6 eran 176; los pasos 6.5 y 6.6 añadieron 3 (ver 10.21).
 
 | Archivo | Tests nuevos | Qué comprueban |
 |---|---|---|
-| `tests/test_mux_webhook.py` (NUEVO) | 22 | La firma y la lectura de los ids del aviso (10.8) |
+| `tests/test_mux_webhook.py` (NUEVO) | 24 | La firma y la lectura de los ids del aviso (10.8) |
 | `tests/test_video_service.py` | 5 | `sync_from_webhook` (10.10) |
-| `tests/test_videos.py` | 7 | La ruta `POST /webhooks/mux` (10.11) |
+| `tests/test_videos.py` | 8 | La ruta `POST /webhooks/mux` (10.11) |
 | `tests/test_config.py` | 1 | El secreto es opcional y no se ve (10.7) |
 | `tests/test_mux_provider.py` | 1 | El asset borrado da `error` (10.9) |
 
@@ -5969,7 +6019,7 @@ Archivo `tests/test_config.py`, líneas 99-106:
 | 100 | Sin dar el secreto, vale `None`. | Comprueba que es **opcional**: sin ella la app arranca (en local y en el CI). |
 | 102 | Crea una configuración con el secreto `whsec-value`. | Es un valor inventado. |
 | 104 | Ya no es `None`. | Si no, la línea 105 daría un error confuso. |
-| 105 | Pidiéndolo a propósito, se obtiene el valor. | Es lo que hace la ruta en la línea 136 de `router.py`. |
+| 105 | Pidiéndolo a propósito, se obtiene el valor. | Es lo que hace `verify_signature` en las líneas 23 y 25 de `mux_webhook.py`. |
 | 106 | Al imprimir la configuración (`repr`), el valor **no** aparece. | Es la razón de usar `SecretStr`. Si alguien lo cambiara a `str`, este test fallaría. |
 
 #### `tests/test_mux_provider.py` (CAMBIA)
@@ -5998,108 +6048,127 @@ Archivo `tests/test_mux_provider.py`, líneas 106-112:
 Archivo `tests/test_mux_webhook.py`, completo:
 
 ```python
-1  import hashlib
-2  import hmac
+1   import hashlib
+2   import hmac
 3
-4  import pytest
-5
-6  from vimeo_backend.videos.providers.mux_webhook import extract_video_ids, verify_signature
-7
-8  SECRET = "test-webhook-secret"
-9  BODY = b'{"type": "video.asset.ready"}'
-10 NOW = 1_800_000_000
-11
-12
-13 def sign(body: bytes, timestamp: int, secret: str = SECRET) -> str:
-14     return hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
-15
-16
-17 def test_valid_signature_is_accepted() -> None:
-18     header = f"t={NOW},v1={sign(BODY, NOW)}"
+4   import pytest
+5   from pydantic import SecretStr
+6
+7   from vimeo_backend.videos.providers.mux_webhook import (
+8       InvalidWebhookSignatureError,
+9       WebhookNotConfiguredError,
+10      extract_video_ids,
+11      verify_signature,
+12  )
+13
+14  SECRET_VALUE = "test-webhook-secret"
+15  SECRET = SecretStr(SECRET_VALUE)
+16  BODY = b'{"type": "video.asset.ready"}'
+17  NOW = 1_800_000_000
+18
 19
-20     assert verify_signature(BODY, header, SECRET, now=NOW) is True
-21
+20  def sign(body: bytes, timestamp: int, secret: str = SECRET_VALUE) -> str:
+21      return hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
 22
-23 def test_any_valid_v1_signature_is_accepted() -> None:
-24     header = f"t={NOW},v1=0000,v1={sign(BODY, NOW)}"
-25
-26     assert verify_signature(BODY, header, SECRET, now=NOW) is True
-27
+23
+24  def test_valid_signature_is_accepted() -> None:
+25      header = f"t={NOW},v1={sign(BODY, NOW)}"
+26
+27      verify_signature(BODY, header, SECRET, now=NOW)
 28
-29 @pytest.mark.parametrize(
-30     "header",
-31     [
-32         None,
-33         "",
-34         f"v1={sign(BODY, NOW)}",
-35         f"t={NOW}",
-36         f"t=abc,v1={sign(BODY, NOW)}",
-37         f"t={NOW},v1={sign(BODY, NOW, secret='another-secret')}",
-38         f"t={NOW},v1={sign(b'{}', NOW)}",
-39         f"t={NOW},v1=ñ",
-40     ],
-41 )
-42 def test_invalid_signature_is_rejected(header: str | None) -> None:
-43     assert verify_signature(BODY, header, SECRET, now=NOW) is False
-44
-45
-46 @pytest.mark.parametrize("age_seconds", [301, -301])
-47 def test_signature_outside_tolerance_is_rejected(age_seconds: int) -> None:
-48     timestamp = NOW - age_seconds
-49     header = f"t={timestamp},v1={sign(BODY, timestamp)}"
-50
-51     assert verify_signature(BODY, header, SECRET, now=NOW) is False
+29
+30  def test_any_valid_v1_signature_is_accepted() -> None:
+31      header = f"t={NOW},v1=0000,v1={sign(BODY, NOW)}"
+32
+33      verify_signature(BODY, header, SECRET, now=NOW)
+34
+35
+36  @pytest.mark.parametrize(
+37      "header",
+38      [
+39          None,
+40          "",
+41          f"v1={sign(BODY, NOW)}",
+42          f"t={NOW}",
+43          f"t=abc,v1={sign(BODY, NOW)}",
+44          f"t={NOW},v1={sign(BODY, NOW, secret='another-secret')}",
+45          f"t={NOW},v1={sign(b'{}', NOW)}",
+46          f"t={NOW},v1=ñ",
+47      ],
+48  )
+49  def test_invalid_signature_is_rejected(header: str | None) -> None:
+50      with pytest.raises(InvalidWebhookSignatureError):
+51          verify_signature(BODY, header, SECRET, now=NOW)
 52
 53
-54 @pytest.mark.parametrize("event_type", ["video.asset.created", "video.asset.ready", "video.asset.deleted"])
-55 def test_asset_event_returns_upload_and_asset_ids(event_type: str) -> None:
-56     event = {"type": event_type, "data": {"id": "asset1", "upload_id": "up1"}}
-57
-58     assert extract_video_ids(event) == ("up1", "asset1")
-59
-60
-61 @pytest.mark.parametrize("event_type", ["video.upload.asset_created", "video.upload.errored"])
-62 def test_upload_event_returns_upload_and_asset_ids(event_type: str) -> None:
-63     event = {"type": event_type, "data": {"id": "up1", "asset_id": "asset1"}}
-64
-65     assert extract_video_ids(event) == ("up1", "asset1")
+54  @pytest.mark.parametrize("age_seconds", [301, -301])
+55  def test_signature_outside_tolerance_is_rejected(age_seconds: int) -> None:
+56      timestamp = NOW - age_seconds
+57      header = f"t={timestamp},v1={sign(BODY, timestamp)}"
+58
+59      with pytest.raises(InvalidWebhookSignatureError):
+60          verify_signature(BODY, header, SECRET, now=NOW)
+61
+62
+63  @pytest.mark.parametrize("secret", [None, SecretStr("")])
+64  def test_missing_or_empty_secret_is_not_configured(secret: SecretStr | None) -> None:
+65      header = f"t={NOW},v1={sign(BODY, NOW, secret='')}"
 66
-67
-68 def test_missing_or_invalid_ids_become_none() -> None:
-69     event = {"type": "video.upload.cancelled", "data": {"id": "up1", "asset_id": 5}}
+67      with pytest.raises(WebhookNotConfiguredError):
+68          verify_signature(BODY, header, secret, now=NOW)
+69
 70
-71     assert extract_video_ids(event) == ("up1", None)
-72
-73
-74 @pytest.mark.parametrize(
-75     "event",
-76     [
-77         {"type": "video.asset.track.ready", "data": {"id": "track1"}},
-78         {"type": "video.asset.ready"},
-79         {"type": "video.asset.ready", "data": "asset1"},
-80         ["video.asset.ready"],
-81     ],
-82 )
-83 def test_other_events_are_ignored(event: object) -> None:
-84     assert extract_video_ids(event) is None
+71  @pytest.mark.parametrize("event_type", ["video.asset.created", "video.asset.ready", "video.asset.deleted"])
+72  def test_asset_event_returns_upload_and_asset_ids(event_type: str) -> None:
+73      event = {"type": event_type, "data": {"id": "asset1", "upload_id": "up1"}}
+74
+75      assert extract_video_ids(event) == ("up1", "asset1")
+76
+77
+78  @pytest.mark.parametrize("event_type", ["video.upload.asset_created", "video.upload.errored"])
+79  def test_upload_event_returns_upload_and_asset_ids(event_type: str) -> None:
+80      event = {"type": event_type, "data": {"id": "up1", "asset_id": "asset1"}}
+81
+82      assert extract_video_ids(event) == ("up1", "asset1")
+83
+84
+85  def test_missing_or_invalid_ids_become_none() -> None:
+86      event = {"type": "video.upload.cancelled", "data": {"id": "up1", "asset_id": 5}}
+87
+88      assert extract_video_ids(event) == ("up1", None)
+89
+90
+91  @pytest.mark.parametrize(
+92      "event",
+93      [
+94          {"type": "video.asset.track.ready", "data": {"id": "track1"}},
+95          {"type": "video.asset.ready"},
+96          {"type": "video.asset.ready", "data": "asset1"},
+97          ["video.asset.ready"],
+98      ],
+99  )
+100 def test_other_events_are_ignored(event: object) -> None:
+101     assert extract_video_ids(event) is None
 ```
 
 | Líneas | Qué hace | Por qué |
 |---|---|---|
-| 8 | `SECRET`: el secreto de prueba. | Inventado. Nunca un secreto real en los tests. |
-| 9 | `BODY`: un cuerpo de aviso mínimo, en bytes. | |
-| 10 | `NOW`: una hora fija (15 de enero de 2027). | Se pasa como `now=` a `verify_signature`: el resultado no depende del día en que se ejecuten los tests. |
-| 13-14 | `sign`: calcula una firma igual que Mux, **con código independiente** del de la app. | Si el test usara la propia función de la app para firmar, un error en ella pasaría desapercibido (el test se daría la razón a sí mismo). |
-| 17-20 | Firma correcta → `True`. | El caso bueno. |
-| 23-26 | Dos `v1`, una mala (`0000`) y otra buena → `True`. | Comprueba el `any(...)` de la línea 32 de `mux_webhook.py`. |
-| 29-43 | **8 casos** que tienen que dar `False`: sin cabecera, cabecera vacía, sin `t`, sin `v1`, `t` que no es un número, firmada con **otro secreto**, firma de **otro cuerpo** y una firma con `ñ`. | Cada uno corresponde a una línea de `verify_signature`: 13 (sin cabecera), 24 (sin `t`, `t` no numérico, sin `v1`), 32 (otro secreto, otro cuerpo). El de la `ñ` comprueba que no da error 500 (ver 10.8, línea 32). |
-| 46-51 | **2 casos**: firmado hace 301 segundos y "dentro de" 301 segundos → `False`. | 301 es justo 1 segundo más que el margen: comprueba el límite exacto y que el margen funciona hacia los dos lados (`abs`). |
-| 54-58 | **3 casos** de eventos de asset → `("up1", "asset1")`. | Comprueba que en eventos de asset el `id` es el asset. |
-| 61-65 | **2 casos** de eventos de subida → `("up1", "asset1")`. | Mismo resultado aunque los campos se llamen distinto. Si se confundieran las dos ramas, estos tests fallarían. |
-| 68-71 | `asset_id` que es un número (`5`) → `None` en esa posición. | Comprueba `_text_or_none`. |
-| 74-84 | **4 casos** que se ignoran: un evento que no usamos, sin `data`, `data` como texto y el aviso entero como lista. | Comprueba que ninguno da error (las líneas 37-38 de `mux_webhook.py`). |
+| 5 y 7-12 | Trae `SecretStr`, los dos errores y las dos funciones de `mux_webhook.py`. | Los tests los necesitan. Ruff parte en varias líneas la lista larga de la línea 7. |
+| 14-15 | `SECRET_VALUE`: el secreto de prueba en texto. `SECRET`: el mismo, "con candado". | Inventado. Nunca un secreto real en los tests. Hacen falta los dos: `sign` necesita el texto para calcular la firma, y `verify_signature` recibe el `SecretStr`, como en la app. |
+| 16 | `BODY`: un cuerpo de aviso mínimo, en bytes. | |
+| 17 | `NOW`: una hora fija (15 de enero de 2027). | Se pasa como `now=` a `verify_signature`: el resultado no depende del día en que se ejecuten los tests. |
+| 20-21 | `sign`: calcula una firma igual que Mux, **con código independiente** del de la app. | Si el test usara la propia función de la app para firmar, un error en ella pasaría desapercibido (el test se daría la razón a sí mismo). |
+| 24-27 | Firma correcta → no lanza nada. | El caso bueno. Si lanzara un error, pytest daría el test por fallido. |
+| 30-33 | Dos `v1`, una mala (`0000`) y otra buena → no lanza nada. | Comprueba el `any(...)` de la línea 50 de `mux_webhook.py`. |
+| 36-51 | **8 casos** que tienen que lanzar `InvalidWebhookSignatureError`: sin cabecera, cabecera vacía, sin `t`, sin `v1`, `t` que no es un número, firmada con **otro secreto**, firma de **otro cuerpo** y una firma con `ñ`. | `pytest.raises` comprueba que se lanza **exactamente** ese error; si no se lanzara nada, el test fallaría. Cada caso corresponde a una línea de `_signature_matches`: 31 (sin cabecera), 42 (sin `t`, `t` no numérico, sin `v1`), 50 (otro secreto, otro cuerpo). El de la `ñ` comprueba que no da error 500 (ver 10.8, línea 50). |
+| 54-60 | **2 casos**: firmado hace 301 segundos y "dentro de" 301 segundos → `InvalidWebhookSignatureError`. | 301 es justo 1 segundo más que el margen: comprueba el límite exacto y que el margen funciona hacia los dos lados (`abs`). |
+| 63-68 | **2 casos**: secreto `None` y secreto vacío → `WebhookNotConfiguredError`. | La línea 65 firma el aviso **con un secreto vacío**, como haría un atacante: aunque la firma "coincida", tiene que decir "no configurado". Si se quitara la parte "vacío" de la línea 23 de `mux_webhook.py`, el caso del secreto vacío fallaría. |
+| 71-75 | **3 casos** de eventos de asset → `("up1", "asset1")`. | Comprueba que en eventos de asset el `id` es el asset. |
+| 78-82 | **2 casos** de eventos de subida → `("up1", "asset1")`. | Mismo resultado aunque los campos se llamen distinto. Si se confundieran las dos ramas, estos tests fallarían. |
+| 85-88 | `asset_id` que es un número (`5`) → `None` en esa posición. | Comprueba `_text_or_none`. |
+| 91-101 | **4 casos** que se ignoran: un evento que no usamos, sin `data`, `data` como texto y el aviso entero como lista. | Comprueba que ninguno da error (las líneas 55-56 de `mux_webhook.py`). |
 
-Total del archivo: 1 + 1 + 8 + 2 + 3 + 2 + 1 + 4 = **22**.
+Total del archivo: 1 + 1 + 8 + 2 + 2 + 3 + 2 + 1 + 4 = **24**.
 
 #### `tests/test_video_service.py` (CAMBIA)
 
@@ -6189,7 +6258,7 @@ Archivo `tests/test_video_service.py`, líneas 197-254:
 
 Las líneas 1-14 añaden lo que usan los tests nuevos: `hashlib`, `hmac`, `json`, `time`, `Callable`, `Settings`, `get_settings` y `app`. La función `raise_error` (líneas 53-57) ya existía: fabrica una función falsa que solo lanza el error que se le da.
 
-Archivo `tests/test_videos.py`, líneas 337-430:
+Archivo `tests/test_videos.py`, líneas 337-432:
 
 ```python
 337 WEBHOOK_SECRET = "test-webhook-secret"
@@ -6260,32 +6329,34 @@ Archivo `tests/test_videos.py`, líneas 337-430:
 402     assert webhook_calls == []
 403
 404
-405 def test_mux_webhook_without_secret_is_unavailable(
-406     client: TestClient,
-407     make_settings: Callable[..., Settings],
-408     webhook_calls: list[tuple[str | None, str | None]],
-409     caplog: pytest.LogCaptureFixture,
-410 ) -> None:
-411     app.dependency_overrides[get_settings] = lambda: make_settings()
-412     body = json.dumps(ASSET_READY_EVENT).encode()
-413
-414     response = client.post("/webhooks/mux", content=body, headers=signed_headers(body))
+405 @pytest.mark.parametrize("secret", [None, ""])
+406 def test_mux_webhook_without_secret_is_unavailable(
+407     client: TestClient,
+408     make_settings: Callable[..., Settings],
+409     webhook_calls: list[tuple[str | None, str | None]],
+410     caplog: pytest.LogCaptureFixture,
+411     secret: str | None,
+412 ) -> None:
+413     app.dependency_overrides[get_settings] = lambda: make_settings(mux_webhook_secret=secret)
+414     body = json.dumps(ASSET_READY_EVENT).encode()
 415
-416     assert response.status_code == 503
-417     assert response.json() == {"detail": "Webhook is not configured"}
-418     assert webhook_calls == []
-419     assert "MUX_WEBHOOK_SECRET is not set" in caplog.text
-420
-421
-422 @pytest.mark.usefixtures("webhook_secret")
-423 def test_mux_webhook_asks_for_retry_when_provider_fails(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-424     monkeypatch.setattr(service, "sync_from_webhook", raise_error(VideoProviderError("Mux is down")))
-425     body = json.dumps(ASSET_READY_EVENT).encode()
-426
-427     response = client.post("/webhooks/mux", content=body, headers=signed_headers(body))
+416     response = client.post("/webhooks/mux", content=body, headers=signed_headers(body, secret=""))
+417
+418     assert response.status_code == 503
+419     assert response.json() == {"detail": "Webhook is not configured"}
+420     assert webhook_calls == []
+421     assert "MUX_WEBHOOK_SECRET is not set" in caplog.text
+422
+423
+424 @pytest.mark.usefixtures("webhook_secret")
+425 def test_mux_webhook_asks_for_retry_when_provider_fails(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+426     monkeypatch.setattr(service, "sync_from_webhook", raise_error(VideoProviderError("Mux is down")))
+427     body = json.dumps(ASSET_READY_EVENT).encode()
 428
-429     assert response.status_code == 502
-430     assert response.json() == {"detail": "Video platform is not available"}
+429     response = client.post("/webhooks/mux", content=body, headers=signed_headers(body))
+430
+431     assert response.status_code == 502
+432     assert response.json() == {"detail": "Video platform is not available"}
 ```
 
 | Líneas | Qué hace | Por qué |
@@ -6297,10 +6368,10 @@ Archivo `tests/test_videos.py`, líneas 337-430:
 | 369-376 | **El caso bueno:** aviso firmado → **204** y se llamó al servicio con `("up1", "as1")`. | Demuestra todo el camino de la ruta: firma, JSON, ids y servicio. |
 | 379-391 | **2 casos:** sin cabecera de firma y firmado con **otro** secreto → **400** "Invalid webhook signature" y **no** se llamó al servicio. | Un desconocido no puede cambiar nada. |
 | 394-402 | **2 casos:** un evento que no usamos y un cuerpo que no es JSON (los dos **bien firmados**) → **204** sin llamar al servicio. | Comprueba que no se responde con error a Mux en esos casos (ver 10.5.5). |
-| 405-419 | **Sin secreto** (`make_settings()` sin `mux_webhook_secret`) → **503** "Webhook is not configured", no se llama al servicio y el log contiene "MUX_WEBHOOK_SECRET is not set". | `caplog` es una herramienta de pytest que captura los logs. Comprueba también que el aviso del log existe, porque es lo que se ve en Railway. |
-| 422-430 | Mux falla durante la sincronización → **502** "Video platform is not available". | Comprueba que Mux recibe un código que **no** es 2xx y reintentará. |
+| 405-421 | **2 casos:** secreto `None` (la variable no existe) y secreto `""` (la línea está vacía) → **503** "Webhook is not configured", no se llama al servicio y el log contiene "MUX_WEBHOOK_SECRET is not set". El aviso va firmado **con un secreto vacío** (línea 416), como lo firmaría un atacante. | `caplog` es una herramienta de pytest que captura los logs. Comprueba también que el aviso del log existe, porque es lo que se ve en Railway. El caso `""` es el fallo del paso 6.5 (ver 10.21): sin el arreglo, la respuesta era **204**. |
+| 424-432 | Mux falla durante la sincronización → **502** "Video platform is not available". | Comprueba que Mux recibe un código que **no** es 2xx y reintentará. |
 
-Total del archivo: 1 + 2 + 2 + 1 + 1 = **7**. Con los demás: 22 + 5 + 7 + 1 + 1 = **36**.
+Total del archivo: 1 + 2 + 2 + 2 + 1 = **8**. Con los demás: 24 + 5 + 8 + 1 + 1 = **39**.
 
 ---
 
@@ -6352,9 +6423,9 @@ uv run ruff check .
 uv run pytest
 ```
 
-Lo esperado: Ruff sin errores y **176 passed**.
+Lo esperado: Ruff sin errores y **179 passed** (176 al cerrar el paso 6, ver 10.21).
 
-En local, con `uv run fastapi dev src/vimeo_backend/main.py`, `/docs` muestra el grupo **Webhooks**, y `POST /webhooks/mux` responde **503** (en local no hay secreto).
+En local, con `uv run fastapi dev src/vimeo_backend/main.py`, `/docs` muestra el grupo **Webhooks**, y `POST /webhooks/mux` responde **503** (en local no hay secreto, o la línea está vacía).
 
 La prueba real es contra **Railway**, con un vídeo de verdad. Se hizo con **Postman**. Las mismas peticiones se pueden hacer con PowerShell (como en 9.16), cambiando `http://127.0.0.1:8000` por la dirección de Railway.
 
@@ -6480,7 +6551,7 @@ El token dura **1 hora**. Si caduca (401), se repiten las peticiones 1-3. Convie
 
 | Prueba | Resultado |
 |---|---|
-| `uv run pytest` | 176 passed |
+| `uv run pytest` | 176 passed (179 después de los pasos 6.5 y 6.6) |
 | CI de la PR y de `master` | Verde |
 | `POST /webhooks/mux` sin secreto | 503 y el aviso en Deploy Logs |
 | `POST /webhooks/mux` con secreto, sin firma | 400 |
@@ -6513,12 +6584,73 @@ El token dura **1 hora**. Si caduca (401), se repiten las peticiones 1-3. Convie
 
 | Tema | Qué falta | Cuándo |
 |---|---|---|
-| Secreto del webhook vacío | Que `MUX_WEBHOOK_SECRET=` vacía cuente como "no configurado" (503), igual que si no existe (ver 10.7). | Arreglo pequeño, lo antes posible |
 | CORS de la subida | `VIDEO_UPLOAD_CORS_ORIGIN` en Railway con la dirección del frontend, en vez de `*`. | Cuando exista el frontend |
 | Mux en producción | Hoy Railway y el ordenador usan el mismo entorno de Mux con `MUX_TEST_MODE=true`. Para producción: un entorno de Mux propio, con su token, su webhook (y su secreto) y `MUX_TEST_MODE=false`. | Antes de subir vídeos de verdad |
 | Borrado automático en modo test | Con `MUX_TEST_MODE=true`, Mux borra los vídeos a las 24 horas. Los subidos en el paso 5 (antes del webhook) siguen en `ready` en la base de datos aunque ya no existan en Mux; se pueden borrar con `DELETE`. Si Mux avisa también de estos borrados automáticos (la documentación no lo aclara), los vídeos de prueba pasarán solos a `error` al día siguiente: no es un fallo. | Desaparece en producción |
 | Logs en JSON | Que Railway muestre el nivel real de cada mensaje (ver 10.3). Se decidió no hacerlo. | Solo si hace falta |
 | Webhook de Vimeo | Cuando llegue Vimeo, tendrá su propio archivo con su forma de firmar, como `mux_webhook.py`. | Con Vimeo |
+
+---
+
+### 10.21 Arreglos después de publicar (pasos 6.5 y 6.6)
+
+Con el paso 6 ya en `master`, al repasar la guía apareció un fallo de seguridad. Se arregló en dos pasos, en la misma rama `fix/empty-webhook-secret` y con dos commits:
+
+| Paso | Commit | Qué cambia |
+|---|---|---|
+| 6.5 | `fix(videos): treat empty MUX_WEBHOOK_SECRET as not configured` | El secreto vacío cuenta como "no configurado" |
+| 6.6 | `refactor(videos): raise named errors from the Mux webhook signature check` | La comprobación de la firma sigue el patrón del resto del proyecto. Las respuestas no cambian |
+
+#### 10.21.1 El fallo: un secreto vacío no es "no configurado" (paso 6.5)
+
+El comentario de `.env.example` (ver 10.13) dice que, con `MUX_WEBHOOK_SECRET` vacía, la ruta responde 503. No era verdad. Pydantic solo pone `None` cuando la variable **no existe**. Con la línea `MUX_WEBHOOK_SECRET=` vacía, el secreto era `SecretStr('')`, y la ruta solo miraba el `None`.
+
+Ejemplo: un `.env` copiado tal cual de `.env.example`, y alguien que envía un aviso falso de que el vídeo 7 (`as1` / `up1`) está listo, firmado con un secreto vacío:
+
+| | Antes del arreglo | Después |
+|---|---|---|
+| Lo que lee la app | `SecretStr('')`, que **no es** `None` | Igual |
+| Comprobación del secreto | `is None` → no, así que sigue | "`None` o vacío" → sí, así que se para |
+| Firma calculada con el secreto `""` | Coincide con la del aviso falso | No se llega a calcular |
+| Respuesta | **204**, y el vídeo 7 se sincroniza con un aviso falso | **503** "Webhook is not configured" y el aviso en el log |
+
+**A quién afectaba:** a nadie en la práctica. Railway tiene el secreto real, y el `.env` local no tenía esa línea (la prueba local daba 503). Pero bastaba con copiar `.env.example` para abrir la puerta.
+
+**El arreglo:** añadir "o vacío" a la comprobación, con el mismo `not` que ya usa `factory.py` para las claves de Mux (ver 8.12). Hoy está en la línea 23 de `mux_webhook.py` (ver 10.8).
+
+**Cómo se comprobó:**
+
+| Prueba | Sin el arreglo | Con el arreglo |
+|---|---|---|
+| Test de la ruta con secreto `""` (`tests/test_videos.py`, línea 405) | Falla: `assert 204 == 503` | Pasa |
+| Prueba real: `.env` con `MUX_WEBHOOK_SECRET=` vacía y Postman `POST http://127.0.0.1:8000/webhooks/mux` sin cabeceras | 400 (la app cree que hay secreto) | **503** y `WARNING ... MUX_WEBHOOK_SECRET is not set` en la consola |
+
+#### 10.21.2 El patrón: errores con nombre propio (paso 6.6)
+
+Al revisar el arreglo se vio que esta ruta era la única que no seguía el patrón del proyecto. En el resto, la ruta no comprueba nada con `if`: la comprobación vive fuera y lanza un error con nombre propio, y la ruta solo lo traduce a un código HTTP con `try/except` (por ejemplo, `CatalogItemInUseError` → 409, ver 7.7 y 7.8).
+
+| | Antes (paso 6 y 6.5) | Después (6.6) |
+|---|---|---|
+| Comprobar el secreto | `if` en la ruta | `verify_signature` lanza `WebhookNotConfiguredError` |
+| Comprobar la firma | `verify_signature` devolvía `True`/`False` y la ruta decidía con `if` | `verify_signature` lanza `InvalidWebhookSignatureError` |
+| El cálculo del HMAC | Dentro de `verify_signature` | Igual, pero en `_signature_matches` (privada), sin cambios |
+| Secreto en claro | Lo sacaba la ruta | Lo saca `verify_signature`, solo cuando lo necesita |
+| Respuestas HTTP | 503 / 400 / 204 / 502 | **Las mismas** |
+
+Que las respuestas no cambiaran se comprobó con los propios tests: `tests/test_videos.py` no se tocó en el 6.6 y sus 8 tests de webhook siguieron pasando. Los de `tests/test_mux_webhook.py` pasaron de comprobar `True`/`False` a comprobar el error lanzado, y se añadió el test del secreto `None` o vacío (2 casos).
+
+**Cómo se comprobó:** 179 passed, y al quitar la parte "vacío" de la línea 23 de `mux_webhook.py` fallan 2 tests, uno en cada archivo. En la prueba real, `POST http://127.0.0.1:8000/webhooks/mux` sin cabeceras dio 503 con la línea vacía y 400 con un secreto cualquiera.
+
+#### 10.21.3 Archivos que cambian
+
+| Archivo | Paso | Ver |
+|---|---|---|
+| `src/vimeo_backend/videos/router.py` | 6.5 y 6.6 | 10.11, líneas 131-138 |
+| `src/vimeo_backend/videos/providers/mux_webhook.py` | 6.6 | 10.8, líneas 6 y 13-29 |
+| `tests/test_videos.py` | 6.5 | 10.16, líneas 405-421 (+1 test) |
+| `tests/test_mux_webhook.py` | 6.6 | 10.16, líneas 1-68 (+2 tests) |
+
+**¿Afecta a la plantilla?** No: la plantilla no tiene webhook.
 
 ---
 
@@ -6587,3 +6719,4 @@ En la tabla, los pasos aparecen en el orden en que se hacen. El paso 5 se hizo a
 | 2026-12-16 | Paso 5 (vídeos con Mux, plataforma de vídeo intercambiable y mensajes de error en la consola). Se actualizan las secciones 1, 2, 3 y 4.4, las notas de 5.5, 5.6, 5.8 y 7.5, y las secciones de arrancar y de lo que falta. |
 | 2026-12-21 | Paso 4 (login del administrador con Supabase Auth, verificación en dos pasos y rutas de administración protegidas). Se actualizan las secciones 1, 2, 3, 4.4, 4.5, 5.2 y 8.20, las notas de 7.1 y 8.5, y las secciones de arrancar y de lo que falta. Las antiguas secciones 9, 10 y 11 pasan a ser 10, 11 y 12. |
 | 2026-12-23 | Paso 6 (publicación en Railway, aviso automático de Mux con webhook, CI con GitHub Actions y Data API de Supabase apagada). Se actualizan las secciones 1, 2, 4.4, 4.5, 8.4, 8.18, 8.20, 9.16 y 9.17, y las secciones de arrancar y de lo que falta. Las antiguas secciones 10, 11 y 12 pasan a ser 11, 12 y 13. |
+| 2026-12-23 | Pasos 6.5 y 6.6: el secreto del webhook vacío cuenta como "no configurado", y la comprobación de la firma lanza errores con nombre propio. Nueva sección 10.21. Se actualizan 10.5.5, 10.6, 10.7, 10.8, 10.11, 10.13, 10.16, 10.18 y 10.20. |

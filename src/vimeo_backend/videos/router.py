@@ -128,14 +128,14 @@ async def receive_mux_webhook(
     provider: VideoProviderDep,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> None:
-    if settings.mux_webhook_secret is None:
-        logger.warning("Mux webhook received but MUX_WEBHOOK_SECRET is not set")
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED)
-
     body = await request.body()
-    secret = settings.mux_webhook_secret.get_secret_value()
-    if not mux_webhook.verify_signature(body, request.headers.get("Mux-Signature"), secret):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_SIGNATURE)
+    try:
+        mux_webhook.verify_signature(body, request.headers.get("Mux-Signature"), settings.mux_webhook_secret)
+    except mux_webhook.WebhookNotConfiguredError:
+        logger.warning("Mux webhook received but MUX_WEBHOOK_SECRET is not set")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED) from None
+    except mux_webhook.InvalidWebhookSignatureError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_SIGNATURE) from None
 
     try:
         event = json.loads(body)

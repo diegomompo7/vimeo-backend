@@ -2,28 +2,35 @@ import hashlib
 import hmac
 
 import pytest
+from pydantic import SecretStr
 
-from vimeo_backend.videos.providers.mux_webhook import extract_video_ids, verify_signature
+from vimeo_backend.videos.providers.mux_webhook import (
+    InvalidWebhookSignatureError,
+    WebhookNotConfiguredError,
+    extract_video_ids,
+    verify_signature,
+)
 
-SECRET = "test-webhook-secret"
+SECRET_VALUE = "test-webhook-secret"
+SECRET = SecretStr(SECRET_VALUE)
 BODY = b'{"type": "video.asset.ready"}'
 NOW = 1_800_000_000
 
 
-def sign(body: bytes, timestamp: int, secret: str = SECRET) -> str:
+def sign(body: bytes, timestamp: int, secret: str = SECRET_VALUE) -> str:
     return hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
 
 
 def test_valid_signature_is_accepted() -> None:
     header = f"t={NOW},v1={sign(BODY, NOW)}"
 
-    assert verify_signature(BODY, header, SECRET, now=NOW) is True
+    verify_signature(BODY, header, SECRET, now=NOW)
 
 
 def test_any_valid_v1_signature_is_accepted() -> None:
     header = f"t={NOW},v1=0000,v1={sign(BODY, NOW)}"
 
-    assert verify_signature(BODY, header, SECRET, now=NOW) is True
+    verify_signature(BODY, header, SECRET, now=NOW)
 
 
 @pytest.mark.parametrize(
@@ -40,7 +47,8 @@ def test_any_valid_v1_signature_is_accepted() -> None:
     ],
 )
 def test_invalid_signature_is_rejected(header: str | None) -> None:
-    assert verify_signature(BODY, header, SECRET, now=NOW) is False
+    with pytest.raises(InvalidWebhookSignatureError):
+        verify_signature(BODY, header, SECRET, now=NOW)
 
 
 @pytest.mark.parametrize("age_seconds", [301, -301])
@@ -48,7 +56,16 @@ def test_signature_outside_tolerance_is_rejected(age_seconds: int) -> None:
     timestamp = NOW - age_seconds
     header = f"t={timestamp},v1={sign(BODY, timestamp)}"
 
-    assert verify_signature(BODY, header, SECRET, now=NOW) is False
+    with pytest.raises(InvalidWebhookSignatureError):
+        verify_signature(BODY, header, SECRET, now=NOW)
+
+
+@pytest.mark.parametrize("secret", [None, SecretStr("")])
+def test_missing_or_empty_secret_is_not_configured(secret: SecretStr | None) -> None:
+    header = f"t={NOW},v1={sign(BODY, NOW, secret='')}"
+
+    with pytest.raises(WebhookNotConfiguredError):
+        verify_signature(BODY, header, secret, now=NOW)
 
 
 @pytest.mark.parametrize("event_type", ["video.asset.created", "video.asset.ready", "video.asset.deleted"])

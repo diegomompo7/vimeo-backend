@@ -3,12 +3,30 @@ import hmac
 import time
 from typing import Any
 
+from pydantic import SecretStr
+
 SIGNATURE_TOLERANCE_SECONDS = 300
 ASSET_EVENTS = {"video.asset.created", "video.asset.ready", "video.asset.errored", "video.asset.deleted"}
 UPLOAD_EVENTS = {"video.upload.asset_created", "video.upload.errored", "video.upload.cancelled"}
 
 
-def verify_signature(body: bytes, header: str | None, secret: str, now: float | None = None) -> bool:
+class WebhookNotConfiguredError(Exception):
+    """The webhook secret is missing or empty, so no signature can be trusted."""
+
+
+class InvalidWebhookSignatureError(Exception):
+    """The Mux-Signature header is missing, malformed, too old or does not match."""
+
+
+def verify_signature(body: bytes, header: str | None, secret: SecretStr | None, now: float | None = None) -> None:
+    """Raise unless the Mux-Signature header is valid for this body and webhook secret."""
+    if secret is None or not secret.get_secret_value():
+        raise WebhookNotConfiguredError
+    if not _signature_matches(body, header, secret.get_secret_value(), now):
+        raise InvalidWebhookSignatureError
+
+
+def _signature_matches(body: bytes, header: str | None, secret: str, now: float | None) -> bool:
     """Check the Mux-Signature header: an HMAC-SHA256 of "<timestamp>.<raw body>" made with the webhook secret."""
     if not header:
         return False
