@@ -22,7 +22,7 @@ Esta guía explica, paso a paso y sin dar nada por sabido, cómo está construid
 12. [Qué falta por hacer](#12-qué-falta-por-hacer)
 13. [Historial de cambios de esta guía](#13-historial-de-cambios-de-esta-guía)
 
-
+---
 
 ## 1. Qué es este proyecto
 
