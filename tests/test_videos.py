@@ -402,16 +402,18 @@ def test_mux_webhook_ignores_other_events(
     assert webhook_calls == []
 
 
+@pytest.mark.parametrize("secret", [None, ""])
 def test_mux_webhook_without_secret_is_unavailable(
     client: TestClient,
     make_settings: Callable[..., Settings],
     webhook_calls: list[tuple[str | None, str | None]],
     caplog: pytest.LogCaptureFixture,
+    secret: str | None,
 ) -> None:
-    app.dependency_overrides[get_settings] = lambda: make_settings()
+    app.dependency_overrides[get_settings] = lambda: make_settings(mux_webhook_secret=secret)
     body = json.dumps(ASSET_READY_EVENT).encode()
 
-    response = client.post("/webhooks/mux", content=body, headers=signed_headers(body))
+    response = client.post("/webhooks/mux", content=body, headers=signed_headers(body, secret=""))
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Webhook is not configured"}

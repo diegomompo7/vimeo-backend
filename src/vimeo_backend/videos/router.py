@@ -128,7 +128,7 @@ async def receive_mux_webhook(
     provider: VideoProviderDep,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> None:
-    if settings.mux_webhook_secret is None:
+    if settings.mux_webhook_secret is None or not settings.mux_webhook_secret.get_secret_value():
         logger.warning("Mux webhook received but MUX_WEBHOOK_SECRET is not set")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, WEBHOOK_NOT_CONFIGURED)
 
